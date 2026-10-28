@@ -12,7 +12,9 @@ import sys
 from signaltrail import __version__
 from signaltrail.configio import load_config
 from signaltrail.ingest import IngestError, ParseLimits, open_source, parse_source
+from signaltrail.normalize.compare import compare
 from signaltrail.normalize.config import parse_config
+from signaltrail.normalize.preview import preview
 from signaltrail.normalize.service import normalize, replay_normalization
 from signaltrail.profile import ProfileError, profile_events
 from signaltrail.storage import Storage, StorageError
@@ -50,6 +52,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     normalizer.add_argument("artifact_id")
     normalizer.add_argument("--config", required=True)
+    preview_parser = commands.add_parser(
+        "normalize-preview", help="check a mapping without writing"
+    )
+    preview_parser.add_argument("artifact_id")
+    preview_parser.add_argument("--config", required=True)
+    preview_parser.add_argument("--sample-limit", type=int, default=20)
+    compare_parser = commands.add_parser(
+        "normalize-compare", help="compare two mappings"
+    )
+    compare_parser.add_argument("artifact_id")
+    compare_parser.add_argument("--left", required=True)
+    compare_parser.add_argument("--right", required=True)
+    compare_parser.add_argument("--sample-limit", type=int, default=20)
     replay = commands.add_parser(
         "replay-normalization", help="recompute a normalized artifact"
     )
@@ -77,6 +92,21 @@ def execute(args: argparse.Namespace) -> dict:
             config = parse_config(load_config(args.config))
             identifier = normalize(store, args.artifact_id, config)
             return {"artifact_id": identifier}
+        if args.command == "normalize-preview":
+            return preview(
+                store,
+                args.artifact_id,
+                parse_config(load_config(args.config)),
+                args.sample_limit,
+            )
+        if args.command == "normalize-compare":
+            return compare(
+                store,
+                args.artifact_id,
+                parse_config(load_config(args.left)),
+                parse_config(load_config(args.right)),
+                args.sample_limit,
+            )
         if args.command == "replay-normalization":
             return replay_normalization(store, args.artifact_id)
         if args.command == "list":
@@ -133,4 +163,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
+    if args.command == "replay-normalization" and result["matched"] is False:
+        return 1
     return 0

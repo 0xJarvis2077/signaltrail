@@ -39,6 +39,20 @@ def normalize_event(raw: dict, line: int, config: "NormalizeConfig") -> dict[str
         if value is None:
             issues.append({"field": name, "code": "null"})
             continue
+        if name == "severity" and type(value) is int:
+            # Integers such as RFC 5424 severity are interpreted only through
+            # an explicitly configured decimal-string alias. Booleans are not
+            # integers for this contract, and huge integer conversion is avoided.
+            mapped = (
+                config.severity_map.get(str(value))
+                if -(2**63) <= value < 2**63
+                else None
+            )
+            if mapped is None:
+                issues.append({"field": name, "code": "unknown_severity"})
+            else:
+                result[name] = mapped
+            continue
         if not isinstance(value, str):
             issues.append({"field": name, "code": "invalid_type"})
             continue

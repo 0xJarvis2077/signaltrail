@@ -70,7 +70,9 @@ def compare(
             for line, raw in records:
                 before = normalize_event(raw, line, left)
                 after = normalize_event(raw, line, right)
-                before_issues = {item["field"]: item["code"] for item in before["issues"]}
+                before_issues = {
+                    item["field"]: item["code"] for item in before["issues"]
+                }
                 after_issues = {item["field"]: item["code"] for item in after["issues"]}
                 changed, improved, worsened = [], [], []
                 report["event_count"] += 1
@@ -99,7 +101,12 @@ def compare(
                     report["changed_events"] += 1
                     if len(report["samples"]) < sample_limit:
                         report["samples"].append(
-                            {"line": line, "fields": changed, "improved": improved, "worsened": worsened}
+                            {
+                                "line": line,
+                                "fields": changed,
+                                "improved": improved,
+                                "worsened": worsened,
+                            }
                         )
                     else:
                         report["omitted_samples"] += 1
