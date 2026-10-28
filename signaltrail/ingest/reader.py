@@ -7,6 +7,8 @@ from signaltrail.ingest.csv import read_csv
 from signaltrail.ingest.errors import InputFormatError
 from signaltrail.ingest.jsonl import read_jsonl
 from signaltrail.ingest.lines import BoundedLines
+from signaltrail.ingest.logfmt import read_logfmt
+from signaltrail.ingest.syslog import read_syslog
 
 
 def parse_source(
@@ -17,7 +19,7 @@ def parse_source(
     Consumers that publish durable results must exhaust the iterator before
     committing, so a changed snapshot or late input error aborts publication.
     """
-    readers = {"csv": read_csv, "jsonl": read_jsonl}
+    readers = {"csv": read_csv, "jsonl": read_jsonl, "logfmt": read_logfmt, "syslog": read_syslog}
     if format not in readers:
         raise InputFormatError(f"unsupported source format: {format}")
     try:

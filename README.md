@@ -1,7 +1,7 @@
 # SignalTrail
 
 SignalTrail is an offline event investigation tool. Its current version imports
-JSONL and CSV files into an immutable local catalog, preserves a source digest
+JSONL, CSV, logfmt, and RFC 5424 syslog files into an immutable local catalog, preserves a source digest
 and line numbers, verifies stored artifacts, and profiles event fields without
 retaining value samples. Python 3.11 or newer is required; runtime and build
 use the standard library only.
@@ -23,7 +23,10 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 verify ARTIFACT_ID
 
 Source files are copied to a temporary snapshot before parsing. A malformed
 record or exceeded budget aborts the import without publishing a partial
-artifact. CSV fields remain text; JSONL preserves JSON values. The database
+artifact. CSV and logfmt fields remain text; JSONL preserves JSON values.
+Logfmt supports quoted values with documented escapes; syslog input is UTF-8,
+newline-delimited RFC 5424 version 1 (not binary or multiline wire frames).
+The database
 contains event payloads and should be protected like the original log files.
 Profiles expose field names and, when explicitly requested, time ranges.
 

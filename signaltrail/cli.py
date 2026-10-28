@@ -25,9 +25,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--db", default="signaltrail.sqlite3", help="local artifact database"
     )
     commands = parser.add_subparsers(dest="command")
-    ingest = commands.add_parser("ingest", help="import a bounded JSONL or CSV source")
+    ingest = commands.add_parser("ingest", help="import a bounded event source")
     ingest.add_argument("source")
-    ingest.add_argument("--format", choices=("jsonl", "csv"), required=True)
+    ingest.add_argument("--format", choices=("jsonl", "csv", "logfmt", "syslog"), required=True)
     for name in ("inspect", "verify", "events", "profile"):
         command = commands.add_parser(name)
         command.add_argument("artifact_id")
