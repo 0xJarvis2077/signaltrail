@@ -10,6 +10,15 @@ from signaltrail.ingest.validation import validate_text
 
 
 def read_csv(lines: BoundedLines, limits: ParseLimits) -> Iterator[Record]:
+    # The stdlib reader also applies a process-wide character limit. A UTF-8
+    # byte budget no greater than that character limit cannot admit a field
+    # which the reader then unexpectedly rejects. Do not mutate global state:
+    # other parsers in this process may be running concurrently.
+    if limits.max_field_bytes > csv.field_size_limit():
+        raise InputLimitError(
+            "CSV max_field_bytes exceeds the process csv.field_size_limit; "
+            "lower the configured budget"
+        )
     reader = csv.reader(lines, strict=True)
     lines.start_record()
     try:

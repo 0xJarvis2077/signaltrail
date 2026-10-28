@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from signaltrail.ingest import (
     InputFormatError,
@@ -59,3 +60,12 @@ class CsvTests(unittest.TestCase):
 
     def test_empty_table_with_header_is_valid(self):
         self.assertEqual(self.read(b"id,name\n"), [])
+
+    def test_fails_closed_when_process_csv_limit_is_below_configured_budget(self):
+        with patch("signaltrail.ingest.csv.csv.field_size_limit", return_value=8):
+            with self.assertRaisesRegex(InputLimitError, "csv.field_size_limit"):
+                self.read(b"id\nx\n", ParseLimits(max_field_bytes=9))
+            self.assertEqual(
+                self.read(b"id\nx\n", ParseLimits(max_field_bytes=8))[0].value,
+                {"id": "x"},
+            )
