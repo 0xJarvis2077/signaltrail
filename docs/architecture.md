@@ -1,23 +1,22 @@
 # SignalTrail architecture
 
-SignalTrail investigates event files on an offline machine. Its intended flow
+SignalTrail investigates event files on an offline machine. Its processing flow
 preserves each stage as an immutable artifact. A stage accepts the previous
 stage's artifact identifier, rather than an arbitrary input file, so an
 investigator can trace a result back to the bytes originally imported.
 
-The planned chain is:
+The implemented chain is:
 
-1. Import JSONL or CSV events into a raw artifact, preserving source identity
-   and record locations.
+1. Import JSONL, CSV, logfmt or RFC 5424 syslog events into a raw artifact,
+   preserving source identity and record locations.
 2. Normalize the imported fields into a common event representation.
 3. Validate normalized events, separating acceptable and quarantined records.
 4. Correlate validated events by entity and time window.
 5. Evaluate explicit alert rules against correlation results.
 6. Produce a self-contained report with a verifiable provenance chain.
 
-Only the stages actually exposed by the CLI are available. Future stages are
-design intentions, not completed features. Stage boundaries are recorded in
-Git as the project is developed.
+All six stages are available through the CLI. Stage boundaries and their
+verification are recorded in Git and in the milestone notes.
 
 ## Boundaries
 
