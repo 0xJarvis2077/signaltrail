@@ -44,3 +44,9 @@ class IntegrityTests(unittest.TestCase):
         self.mutate("UPDATE records SET value=? WHERE artifact_id=?", ('{}', self.identity))
         with self.assertRaises(ArtifactCorrupt):
             self.store.store("normalized", self.identity, {}, [(1, {})])
+
+    def test_child_verification_checks_ancestor_content(self):
+        child = self.store.store("normalized", self.identity, {}, [(1, {"value": "ok"})])
+        self.mutate("UPDATE records SET value=? WHERE artifact_id=?", ('{}', self.identity))
+        with self.assertRaises(ArtifactCorrupt):
+            self.store.verify(child)

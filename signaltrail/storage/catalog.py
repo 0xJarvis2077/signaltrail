@@ -206,7 +206,23 @@ class Storage:
             yield line, value
 
     def verify(self, artifact_id: str, expected_kind: str | None = None) -> Artifact:
-        """Recalculate identity and check ordering, counts, and parent existence."""
+        """Verify this artifact and all ancestors, rejecting damaged lineage."""
+        result = self._verify_one(artifact_id, expected_kind)
+        seen = {artifact_id}
+        parent_id = result.parent_id
+        while parent_id is not None:
+            if parent_id in seen or len(seen) >= 1024:
+                raise ArtifactCorrupt("artifact lineage contains a cycle or is too deep")
+            seen.add(parent_id)
+            try:
+                parent = self._verify_one(parent_id, None)
+            except ArtifactNotFound as exc:
+                raise ArtifactCorrupt("artifact lineage has a missing parent") from exc
+            parent_id = parent.parent_id
+        return result
+
+    def _verify_one(self, artifact_id: str, expected_kind: str | None) -> Artifact:
+        """Check one identity and its immediate parent reference."""
         artifact = self.get(artifact_id, expected_kind)
         try:
             encoded_metadata = json_bytes(artifact.metadata)
