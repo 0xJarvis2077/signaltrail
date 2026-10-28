@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "rules": [
+    {"id": "repeated-errors", "severity": "error", "min_count": 2, "level": "critical"}
+  ]
+}

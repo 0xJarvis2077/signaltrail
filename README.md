@@ -65,6 +65,13 @@ recompute upstream decisions, so their CPU and temporary disk use increases
 with input size. Group and source-line budgets reject oversized investigations
 instead of silently dropping evidence.
 
+`alert CORRELATED_ID --config examples/alerts.json` evaluates explicit
+severity-count thresholds on each correlated group and creates an `alerted`
+artifact. Each alert includes the rule, observed count and threshold alongside
+the source group. `alert-preview`, `alert-report` and `replay-alerts` provide
+read-only assessment and reproducibility checks. They recheck the full upstream
+chain and require additional CPU and temporary disk proportional to its size.
+
 The [architecture](docs/architecture.md) describes the planned investigation
 chain. Later stages are not yet available.
 
