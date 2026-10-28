@@ -17,6 +17,7 @@ from signaltrail.normalize.config import parse_config
 from signaltrail.normalize.preview import preview
 from signaltrail.normalize.service import normalize, replay_normalization
 from signaltrail.profile import ProfileError, profile_events
+from signaltrail.quality.compare import compare_quality
 from signaltrail.quality.config import parse_quality_config
 from signaltrail.quality.report import quality_preview, quality_report
 from signaltrail.quality.service import replay_validation, validate
@@ -88,6 +89,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     report.add_argument("artifact_id")
     report.add_argument("--sample-limit", type=int, default=20)
+    quality_comparison = commands.add_parser(
+        "quality-compare", help="compare two quality rule sets"
+    )
+    quality_comparison.add_argument("artifact_id")
+    quality_comparison.add_argument("--left", required=True)
+    quality_comparison.add_argument("--right", required=True)
+    quality_comparison.add_argument("--sample-limit", type=int, default=20)
     replay_quality = commands.add_parser(
         "replay-validation", help="recompute quality decisions"
     )
@@ -140,6 +148,14 @@ def execute(args: argparse.Namespace) -> dict:
             return quality_preview(store, args.artifact_id, config, args.sample_limit)
         if args.command == "quality-report":
             return quality_report(store, args.artifact_id, args.sample_limit)
+        if args.command == "quality-compare":
+            return compare_quality(
+                store,
+                args.artifact_id,
+                parse_quality_config(load_config(args.left)),
+                parse_quality_config(load_config(args.right)),
+                args.sample_limit,
+            )
         if args.command == "replay-validation":
             return replay_validation(store, args.artifact_id)
         if args.command == "list":

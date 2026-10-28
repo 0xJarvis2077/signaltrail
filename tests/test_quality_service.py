@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from signaltrail.normalize import normalize, parse_config
 from signaltrail.quality import QualityError, QualityServiceError, parse_quality_config
+from signaltrail.quality import service as quality_service
 from signaltrail.quality.report import quality_preview, quality_report
 from signaltrail.quality.service import replay_validation, validate
 from signaltrail.storage import (
@@ -255,16 +256,31 @@ class QualityServiceTests(unittest.TestCase):
         raw = self.store.store_raw([(1, {**VALID, "time": sensitive})], RAW_METADATA)
         forged_event = {
             "timestamp": "2026-01-01T00:00:00.000000Z",
-            "severity": "error", "entity": "api", "message": "started", "issues": [],
+            "severity": "error",
+            "entity": "api",
+            "message": "started",
+            "issues": [],
         }
-        forged = self.store.store("normalized", raw, {
-            "normalizer_version": 1, "config": parse_config(NORMALIZER).as_dict(),
-        }, [(1, forged_event)])
+        forged = self.store.store(
+            "normalized",
+            raw,
+            {
+                "normalizer_version": 1,
+                "config": parse_config(NORMALIZER).as_dict(),
+            },
+            [(1, forged_event)],
+        )
         # Both artifacts have valid content identities but the forged M2 row
         # cannot be reproduced from its actual raw input.
-        validated = self.store.store("validated", forged, {
-            "quality_version": 1, "config": self.config.as_dict(),
-        }, [(1, {"status": "accepted", "event": forged_event, "violations": []})])
+        validated = self.store.store(
+            "validated",
+            forged,
+            {
+                "quality_version": 1,
+                "config": self.config.as_dict(),
+            },
+            [(1, {"status": "accepted", "event": forged_event, "violations": []})],
+        )
         before = self.artifact_ids()
         checks = (
             lambda: validate(self.store, forged, self.config),
@@ -273,8 +289,40 @@ class QualityServiceTests(unittest.TestCase):
             lambda: replay_validation(self.store, validated),
         )
         for check in checks:
-            with self.subTest(check=check), self.assertRaises(QualityServiceError) as caught:
+            with (
+                self.subTest(check=check),
+                self.assertRaises(QualityServiceError) as caught,
+            ):
                 check()
             self.assertIn("normalization replay", str(caught.exception))
             self.assertNotIn(sensitive, str(caught.exception))
         self.assertEqual(self.artifact_ids(), before)
+
+    def test_preview_replays_and_reads_the_same_snapshot_during_concurrent_write(self):
+        raw, normalized = self.chain([(1, VALID)])
+        with sqlite3.connect(self.path) as connection:
+            self.assertEqual(
+                connection.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal"
+            )
+        original = quality_service.replay_normalization
+        changed = False
+
+        def competing_replay(store, artifact_id):
+            nonlocal changed
+            if not changed:
+                changed = True
+                with sqlite3.connect(self.path) as connection:
+                    connection.execute(
+                        "UPDATE records SET value=? WHERE artifact_id=?", ("{}", raw)
+                    )
+            return original(store, artifact_id)
+
+        with patch(
+            "signaltrail.quality.service.replay_normalization", competing_replay
+        ):
+            result = quality_preview(self.store, normalized, self.config)
+        self.assertEqual((result["accepted"], result["quarantined"]), (1, 0))
+        # A fresh snapshot observes the concurrent corruption rather than
+        # claiming the earlier in-flight assessment applied to the new data.
+        with self.assertRaises(ArtifactCorrupt):
+            self.store.verify(normalized)
