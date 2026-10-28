@@ -10,6 +10,9 @@ import sqlite3
 import sys
 
 from signaltrail import __version__
+from signaltrail.alerts.config import parse_alert_config
+from signaltrail.alerts.report import alert_preview, alert_report
+from signaltrail.alerts.service import evaluate_alerts, replay_alerts
 from signaltrail.configio import load_config
 from signaltrail.correlation.compare import compare_correlation
 from signaltrail.correlation.config import parse_correlation_config
@@ -131,6 +134,24 @@ def build_parser() -> argparse.ArgumentParser:
         "replay-correlation", help="recompute correlated groups"
     )
     correlate_replay.add_argument("artifact_id")
+    alerts_parser = commands.add_parser(
+        "alert", help="evaluate alerts for correlated groups"
+    )
+    alerts_parser.add_argument("artifact_id")
+    alerts_parser.add_argument("--config", required=True)
+    alerts_preview = commands.add_parser(
+        "alert-preview", help="preview alert rules without writing"
+    )
+    alerts_preview.add_argument("artifact_id")
+    alerts_preview.add_argument("--config", required=True)
+    alerts_preview.add_argument("--sample-limit", type=int, default=20)
+    alerts_report = commands.add_parser(
+        "alert-report", help="verify and summarize alerts"
+    )
+    alerts_report.add_argument("artifact_id")
+    alerts_report.add_argument("--sample-limit", type=int, default=20)
+    alerts_replay = commands.add_parser("replay-alerts", help="recompute alerts")
+    alerts_replay.add_argument("artifact_id")
     return parser
 
 
@@ -211,6 +232,25 @@ def execute(args: argparse.Namespace) -> dict:
             )
         if args.command == "replay-correlation":
             return replay_correlation(store, args.artifact_id)
+        if args.command == "alert":
+            return {
+                "artifact_id": evaluate_alerts(
+                    store,
+                    args.artifact_id,
+                    parse_alert_config(load_config(args.config)),
+                )
+            }
+        if args.command == "alert-preview":
+            return alert_preview(
+                store,
+                args.artifact_id,
+                parse_alert_config(load_config(args.config)),
+                args.sample_limit,
+            )
+        if args.command == "alert-report":
+            return alert_report(store, args.artifact_id, args.sample_limit)
+        if args.command == "replay-alerts":
+            return replay_alerts(store, args.artifact_id)
         if args.command == "list":
             return {
                 "artifacts": [
@@ -267,7 +307,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
     if (
         args.command
-        in ("replay-normalization", "replay-validation", "replay-correlation")
+        in (
+            "replay-normalization",
+            "replay-validation",
+            "replay-correlation",
+            "replay-alerts",
+        )
         and result["matched"] is False
     ):
         return 1
