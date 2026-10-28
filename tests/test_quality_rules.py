@@ -152,6 +152,7 @@ class QualityRulesTests(unittest.TestCase):
             {},
             event(entity=4),
             event(entity="\ud800"),
+            event(entity="é" * 2049),
             event(issues="bad"),
             event(issues=[{"field": "entity", "code": "secret-value"}]),
             event(issues=[{"field": "entity", "code": "null"}] * 2),

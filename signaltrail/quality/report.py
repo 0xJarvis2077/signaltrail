@@ -9,7 +9,11 @@ from typing import Any, cast
 
 from signaltrail.quality.config import QualityConfig, parse_quality_config
 from signaltrail.quality.rules import QualityEvaluator
-from signaltrail.quality.service import QUALITY_VERSION, QualityServiceError
+from signaltrail.quality.service import (
+    QUALITY_VERSION,
+    QualityServiceError,
+    _verify_normalized_semantics,
+)
 from signaltrail.storage import Storage
 from signaltrail.storage.encoding import json_bytes
 
@@ -109,6 +113,8 @@ def quality_preview(
     Counts are complete even when sample lines are truncated. The configuration
     fingerprint binds the report to its recipe without echoing enum values;
     rule IDs, field names, issue codes, and source line numbers are exposed.
+    Normalization is replayed from raw data in a temporary SQLite store first,
+    adding disk I/O and time proportional to the source artifact.
     """
     _sample_limit(sample_limit)
     frozen = _config(config)
@@ -116,6 +122,7 @@ def quality_preview(
     evaluator = QualityEvaluator(frozen)
     with store.read_snapshot():
         store.verify(normalized_id, "normalized")
+        _verify_normalized_semantics(store, normalized_id)
         with closing(_records(store, normalized_id, "normalized")) as source:
             for line, event in source:
                 summary.add(line, evaluator.check(deepcopy(event)))
@@ -130,7 +137,8 @@ def quality_report(
     The parent, validated rows and quality rules are read in one SQLite
     snapshot. A saved event, line number, status, or violation list that differs
     from the prescribed evaluation is rejected even if its storage hash is
-    otherwise self-consistent. No workspace artifacts are written.
+    otherwise self-consistent. The normalized parent's semantics are also replayed
+    in temporary storage, adding disk I/O; no workspace artifacts are written.
     """
     _sample_limit(sample_limit)
     with store.read_snapshot():
@@ -150,6 +158,7 @@ def quality_report(
         frozen = parse_quality_config(metadata["config"])
         parent_id = artifact.parent_id
         store.verify(parent_id, "normalized")
+        _verify_normalized_semantics(store, parent_id)
         evaluator = QualityEvaluator(frozen)
         summary = _Summary(parent_id, frozen, sample_limit)
         sentinel = object()

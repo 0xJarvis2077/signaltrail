@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from signaltrail.normalize import normalize, parse_config
 from signaltrail.quality import QualityError, QualityServiceError, parse_quality_config
+from signaltrail.quality.report import quality_preview, quality_report
 from signaltrail.quality.service import replay_validation, validate
 from signaltrail.storage import (
     ArtifactCorrupt,
@@ -167,7 +168,9 @@ class QualityServiceTests(unittest.TestCase):
             "normalized", raw, {}, [(1, {"not": "a normalized event"})]
         )
         before = self.artifact_ids()
-        with self.assertRaises(QualityError):
+        # This fabricated parent lacks the saved M2 recipe and is rejected
+        # before its malformed row can reach the quality evaluator.
+        with self.assertRaises(ValueError):
             validate(self.store, malformed, self.config)
         self.assertEqual(self.artifact_ids(), before)
 
@@ -231,7 +234,8 @@ class QualityServiceTests(unittest.TestCase):
 
         def capture(*args, **kwargs):
             directory = tempdir(*args, **kwargs)
-            paths.append(Path(directory.name))
+            if kwargs.get("prefix") == "signaltrail-quality-replay-":
+                paths.append(Path(directory.name))
             return directory
 
         with (
@@ -245,3 +249,32 @@ class QualityServiceTests(unittest.TestCase):
             replay_validation(self.store, validated)
         self.assertEqual(len(paths), 1)
         self.assertFalse(paths[0].exists())
+
+    def test_forged_normalization_is_rejected_across_quality_operations(self):
+        sensitive = "private-raw-timestamp"
+        raw = self.store.store_raw([(1, {**VALID, "time": sensitive})], RAW_METADATA)
+        forged_event = {
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "severity": "error", "entity": "api", "message": "started", "issues": [],
+        }
+        forged = self.store.store("normalized", raw, {
+            "normalizer_version": 1, "config": parse_config(NORMALIZER).as_dict(),
+        }, [(1, forged_event)])
+        # Both artifacts have valid content identities but the forged M2 row
+        # cannot be reproduced from its actual raw input.
+        validated = self.store.store("validated", forged, {
+            "quality_version": 1, "config": self.config.as_dict(),
+        }, [(1, {"status": "accepted", "event": forged_event, "violations": []})])
+        before = self.artifact_ids()
+        checks = (
+            lambda: validate(self.store, forged, self.config),
+            lambda: quality_preview(self.store, forged, self.config),
+            lambda: quality_report(self.store, validated),
+            lambda: replay_validation(self.store, validated),
+        )
+        for check in checks:
+            with self.subTest(check=check), self.assertRaises(QualityServiceError) as caught:
+                check()
+            self.assertIn("normalization replay", str(caught.exception))
+            self.assertNotIn(sensitive, str(caught.exception))
+        self.assertEqual(self.artifact_ids(), before)

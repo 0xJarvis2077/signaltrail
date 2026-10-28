@@ -116,6 +116,7 @@ class QualityConfigTests(unittest.TestCase):
             ["x" * 4097],
             [str(i) for i in range(129)],
             ["x" * 4096 + str(i) for i in range(20)],
+            [f"{i:04d}" + "x" * 4092 for i in range(17)],
         ):
             with (
                 self.subTest(values=str(values)[:40]),
