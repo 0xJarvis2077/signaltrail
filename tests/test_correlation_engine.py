@@ -73,7 +73,12 @@ class CorrelationEngineTests(unittest.TestCase):
             other.add(2, record())
 
     def test_accepted_events_require_canonical_values_and_valid_assessment(self):
+        has_issue = record(entity=None)
+        has_issue["event"]["issues"] = [{"field": "entity", "code": "missing"}]
         invalid = [
+            None,
+            {},
+            has_issue,
             record(entity=""),
             record(entity="   "),
             record(entity=None),
@@ -88,6 +93,11 @@ class CorrelationEngineTests(unittest.TestCase):
                 violations=[{"rule_id": "r", "field": "entity", "code": "required"}],
             ),
             record(status="quarantined", violations=[]),
+            record(status="quarantined", violations=[{}]),
+            record(
+                status="quarantined",
+                violations=[{"rule_id": "", "field": "entity", "code": "required"}],
+            ),
             record(status="bad"),
             {"status": "accepted", "event": {}, "violations": []},
             record(violations="bad"),

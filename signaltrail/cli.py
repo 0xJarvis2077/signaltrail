@@ -11,6 +11,9 @@ import sys
 
 from signaltrail import __version__
 from signaltrail.configio import load_config
+from signaltrail.correlation.config import parse_correlation_config
+from signaltrail.correlation.report import correlation_preview, correlation_report
+from signaltrail.correlation.service import correlate, replay_correlation
 from signaltrail.ingest import IngestError, ParseLimits, open_source, parse_source
 from signaltrail.normalize.compare import compare
 from signaltrail.normalize.config import parse_config
@@ -100,6 +103,26 @@ def build_parser() -> argparse.ArgumentParser:
         "replay-validation", help="recompute quality decisions"
     )
     replay_quality.add_argument("artifact_id")
+    correlate_parser = commands.add_parser(
+        "correlate", help="group validated events by entity and time"
+    )
+    correlate_parser.add_argument("artifact_id")
+    correlate_parser.add_argument("--config", required=True)
+    correlate_preview = commands.add_parser(
+        "correlation-preview", help="preview correlation without writing"
+    )
+    correlate_preview.add_argument("artifact_id")
+    correlate_preview.add_argument("--config", required=True)
+    correlate_preview.add_argument("--sample-limit", type=int, default=20)
+    correlate_report = commands.add_parser(
+        "correlation-report", help="verify and summarize correlation"
+    )
+    correlate_report.add_argument("artifact_id")
+    correlate_report.add_argument("--sample-limit", type=int, default=20)
+    correlate_replay = commands.add_parser(
+        "replay-correlation", help="recompute correlated groups"
+    )
+    correlate_replay.add_argument("artifact_id")
     return parser
 
 
@@ -158,6 +181,20 @@ def execute(args: argparse.Namespace) -> dict:
             )
         if args.command == "replay-validation":
             return replay_validation(store, args.artifact_id)
+        if args.command == "correlate":
+            config = parse_correlation_config(load_config(args.config))
+            return {"artifact_id": correlate(store, args.artifact_id, config)}
+        if args.command == "correlation-preview":
+            return correlation_preview(
+                store,
+                args.artifact_id,
+                parse_correlation_config(load_config(args.config)),
+                args.sample_limit,
+            )
+        if args.command == "correlation-report":
+            return correlation_report(store, args.artifact_id, args.sample_limit)
+        if args.command == "replay-correlation":
+            return replay_correlation(store, args.artifact_id)
         if args.command == "list":
             return {
                 "artifacts": [
@@ -213,7 +250,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     print(json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
     if (
-        args.command in ("replay-normalization", "replay-validation")
+        args.command
+        in ("replay-normalization", "replay-validation", "replay-correlation")
         and result["matched"] is False
     ):
         return 1
