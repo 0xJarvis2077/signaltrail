@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import asdict
 from itertools import islice
 import json
@@ -73,8 +74,10 @@ def execute(args: argparse.Namespace) -> dict:
         if args.command == "events":
             if args.limit < 1 or args.limit > 1000:
                 raise ValueError("event limit must be between 1 and 1000")
-            store.verify(args.artifact_id)
-            records = list(islice(store.iterate(args.artifact_id), args.limit + 1))
+            with store.read_snapshot():
+                store.verify(args.artifact_id)
+                with closing(store.iterate(args.artifact_id)) as stream:
+                    records = list(islice(stream, args.limit + 1))
             return {
                 "events": [
                     {"line": line, "value": value}
@@ -83,9 +86,11 @@ def execute(args: argparse.Namespace) -> dict:
                 "truncated": len(records) > args.limit,
             }
         if args.command == "profile":
-            store.verify(args.artifact_id, "raw")
-            events = (value for _, value in store.iterate(args.artifact_id, "raw"))
-            return profile_events(events, timestamp_field=args.timestamp_field)
+            with store.read_snapshot():
+                store.verify(args.artifact_id, "raw")
+                with closing(store.iterate(args.artifact_id, "raw")) as stream:
+                    events = (value for _, value in stream)
+                    return profile_events(events, timestamp_field=args.timestamp_field)
     raise ValueError("a command is required")
 
 

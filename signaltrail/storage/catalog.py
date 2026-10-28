@@ -1,6 +1,7 @@
 """Transactional storage for reproducible, content-addressed artifacts."""
 
 from dataclasses import dataclass
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import re
@@ -67,6 +68,26 @@ class Storage:
 
     def __exit__(self, *args: object) -> None:
         self.close()
+
+    @contextmanager
+    def read_snapshot(self) -> Iterator["Storage"]:
+        """Group verification and record consumption in one SQLite snapshot.
+
+        Exhaust record iterators inside this context. Existing transactions,
+        including the write transaction used during publication, remain owned
+        by their caller and are neither committed nor rolled back here.
+        """
+        conn = self._connection
+        if conn.in_transaction:
+            yield self
+            return
+        conn.execute("BEGIN")
+        try:
+            yield self
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
 
     def store_raw(
         self, records: Iterable[tuple[int, dict[str, Any]]], metadata: dict[str, Any]
@@ -207,19 +228,20 @@ class Storage:
 
     def verify(self, artifact_id: str, expected_kind: str | None = None) -> Artifact:
         """Verify this artifact and all ancestors, rejecting damaged lineage."""
-        result = self._verify_one(artifact_id, expected_kind)
-        seen = {artifact_id}
-        parent_id = result.parent_id
-        while parent_id is not None:
-            if parent_id in seen or len(seen) >= 1024:
-                raise ArtifactCorrupt("artifact lineage contains a cycle or is too deep")
-            seen.add(parent_id)
-            try:
-                parent = self._verify_one(parent_id, None)
-            except ArtifactNotFound as exc:
-                raise ArtifactCorrupt("artifact lineage has a missing parent") from exc
-            parent_id = parent.parent_id
-        return result
+        with self.read_snapshot():
+            result = self._verify_one(artifact_id, expected_kind)
+            seen = {artifact_id}
+            parent_id = result.parent_id
+            while parent_id is not None:
+                if parent_id in seen or len(seen) >= 1024:
+                    raise ArtifactCorrupt("artifact lineage contains a cycle or is too deep")
+                seen.add(parent_id)
+                try:
+                    parent = self._verify_one(parent_id, None)
+                except ArtifactNotFound as exc:
+                    raise ArtifactCorrupt("artifact lineage has a missing parent") from exc
+                parent_id = parent.parent_id
+            return result
 
     def _verify_one(self, artifact_id: str, expected_kind: str | None) -> Artifact:
         """Check one identity and its immediate parent reference."""
