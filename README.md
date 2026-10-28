@@ -56,6 +56,15 @@ Upstream normalization is also recomputed before quality processing, so a
 report checks the transformation recipe as well as artifact hashes. This incurs
 additional reads and temporary disk usage proportional to the input.
 
+`correlate VALIDATED_ID --config examples/correlation.json` groups accepted
+events by entity and fixed UTC time window, preserving source line numbers.
+Quarantined events never enter groups. Accepted events must have a valid entity
+and timestamp. `correlation-preview` is read-only; `correlation-report` and
+`replay-correlation` check the saved groups and their lineage. These operations
+recompute upstream decisions, so their CPU and temporary disk use increases
+with input size. Group and source-line budgets reject oversized investigations
+instead of silently dropping evidence.
+
 The [architecture](docs/architecture.md) describes the planned investigation
 chain. Later stages are not yet available.
 
