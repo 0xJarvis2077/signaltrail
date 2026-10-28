@@ -1,8 +1,36 @@
 # SignalTrail
 
-SignalTrail is an offline event investigation project. Its initial version
-provides a command-line entry point and a dependency-free build; event handling
-is developed in subsequent increments. Python 3.11 or newer is required.
+SignalTrail is an offline event investigation tool. Its current version imports
+JSONL and CSV files into an immutable local catalog, preserves a source digest
+and line numbers, verifies stored artifacts, and profiles event fields without
+retaining value samples. Python 3.11 or newer is required; runtime and build
+use the standard library only.
+
+```sh
+python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 ingest examples/events.jsonl --format jsonl
+python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 list
+```
+
+Copy an `artifact_id` from the output to inspect the source evidence, view its
+events, profile field shapes, or recheck integrity:
+
+```sh
+python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 inspect ARTIFACT_ID
+python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 events ARTIFACT_ID
+python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 profile ARTIFACT_ID --timestamp-field /time
+python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 verify ARTIFACT_ID
+```
+
+Source files are copied to a temporary snapshot before parsing. A malformed
+record or exceeded budget aborts the import without publishing a partial
+artifact. CSV fields remain text; JSONL preserves JSON values. The database
+contains event payloads and should be protected like the original log files.
+Profiles expose field names and, when explicitly requested, time ranges.
+
+The [architecture](docs/architecture.md) describes the planned investigation
+chain. Later stages are not yet available.
+
+## Build and test
 
 ```sh
 python3 -S -m signaltrail --help
