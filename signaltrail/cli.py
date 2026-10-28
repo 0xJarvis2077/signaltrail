@@ -10,6 +10,7 @@ import sqlite3
 import sys
 
 from signaltrail import __version__
+from signaltrail.alerts.compare import compare_alerts
 from signaltrail.alerts.config import parse_alert_config
 from signaltrail.alerts.report import alert_preview, alert_report
 from signaltrail.alerts.service import evaluate_alerts, replay_alerts
@@ -150,6 +151,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     alerts_report.add_argument("artifact_id")
     alerts_report.add_argument("--sample-limit", type=int, default=20)
+    alert_comparison = commands.add_parser(
+        "alert-compare", help="compare two alert policies"
+    )
+    alert_comparison.add_argument("artifact_id")
+    alert_comparison.add_argument("--left", required=True)
+    alert_comparison.add_argument("--right", required=True)
+    alert_comparison.add_argument("--sample-limit", type=int, default=20)
     alerts_replay = commands.add_parser("replay-alerts", help="recompute alerts")
     alerts_replay.add_argument("artifact_id")
     return parser
@@ -249,6 +257,14 @@ def execute(args: argparse.Namespace) -> dict:
             )
         if args.command == "alert-report":
             return alert_report(store, args.artifact_id, args.sample_limit)
+        if args.command == "alert-compare":
+            return compare_alerts(
+                store,
+                args.artifact_id,
+                parse_alert_config(load_config(args.left)),
+                parse_alert_config(load_config(args.right)),
+                args.sample_limit,
+            )
         if args.command == "replay-alerts":
             return replay_alerts(store, args.artifact_id)
         if args.command == "list":
