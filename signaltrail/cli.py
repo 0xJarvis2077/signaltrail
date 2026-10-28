@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import asdict
 from itertools import islice
+from pathlib import Path
 import json
 import sqlite3
 import sys
@@ -19,6 +20,8 @@ from signaltrail.correlation.compare import compare_correlation
 from signaltrail.correlation.config import parse_correlation_config
 from signaltrail.correlation.report import correlation_preview, correlation_report
 from signaltrail.correlation.service import correlate, replay_correlation
+from signaltrail.delivery.bundle import export_bundle
+from signaltrail.delivery.verify import verify_bundle
 from signaltrail.ingest import IngestError, ParseLimits, open_source, parse_source
 from signaltrail.normalize.compare import compare
 from signaltrail.normalize.config import parse_config
@@ -160,10 +163,22 @@ def build_parser() -> argparse.ArgumentParser:
     alert_comparison.add_argument("--sample-limit", type=int, default=20)
     alerts_replay = commands.add_parser("replay-alerts", help="recompute alerts")
     alerts_replay.add_argument("artifact_id")
+    exporter = commands.add_parser(
+        "export-bundle", help="export a self-contained investigation"
+    )
+    exporter.add_argument("artifact_id")
+    exporter.add_argument("destination")
+    verifier = commands.add_parser(
+        "verify-bundle", help="verify an independent investigation bundle"
+    )
+    verifier.add_argument("bundle")
+    verifier.add_argument("--sha256", help="expected external SHA-256 digest")
     return parser
 
 
 def execute(args: argparse.Namespace) -> dict:
+    if args.command == "verify-bundle":
+        return verify_bundle(Path(args.bundle), args.sha256)
     with Storage(args.db) as store:
         if args.command == "ingest":
             limits = ParseLimits()
@@ -267,6 +282,8 @@ def execute(args: argparse.Namespace) -> dict:
             )
         if args.command == "replay-alerts":
             return replay_alerts(store, args.artifact_id)
+        if args.command == "export-bundle":
+            return export_bundle(store, args.artifact_id, Path(args.destination))
         if args.command == "list":
             return {
                 "artifacts": [

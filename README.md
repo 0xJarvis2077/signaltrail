@@ -3,9 +3,10 @@
 SignalTrail is an offline event investigation tool. Its current version imports
 JSONL, CSV, logfmt, and RFC 5424 syslog files into an immutable local catalog,
 preserves a source digest and line numbers, verifies stored artifacts, profiles
-event fields, normalizes them using explicit mappings, and applies quality
-rules with quarantine and reproducible reports. Python 3.11 or newer is
-required; runtime and build use the standard library only.
+event fields, normalizes them, applies quality rules, correlates events and
+evaluates alerts. A self-contained bundle carries the investigation for offline
+verification. Python 3.11 or newer is required; runtime and build use the
+standard library only.
 
 ```sh
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 ingest examples/events.jsonl --format jsonl
@@ -72,8 +73,50 @@ the source group. `alert-preview`, `alert-report` and `replay-alerts` provide
 read-only assessment and reproducibility checks. They recheck the full upstream
 chain and require additional CPU and temporary disk proportional to its size.
 
-The [architecture](docs/architecture.md) describes the planned investigation
-chain. Later stages are not yet available.
+`export-bundle ALERTED_ID /path/to/investigation.zip` exports the selected
+alert artifact and its complete ancestor chain. Save the returned `sha256`
+separately and give it to the recipient over a trusted channel. On a machine
+without the original workspace, run:
+
+```sh
+python3 -S -m signaltrail verify-bundle /path/to/investigation.zip --sha256 EXPECTED_SHA256
+```
+
+The command validates the archive, database structure and full processing
+chain. Without an expected digest it still checks internal
+consistency, but cannot authenticate who created the bundle. A digest is not a
+digital signature.
+
+The bundle contains the original event records and processing configurations in
+plaintext. The summary omits event and entity values, but configuration values
+may themselves be sensitive. Treat the ZIP and SQLite files like the original
+logs. Only the source file's digest and length are retained, not its original
+bytes, so the bundle cannot recreate the original file. The exporter requires
+an existing parent directory and refuses to overwrite an existing destination.
+On macOS,
+temporary storage and the destination must be on the same volume and support
+file cloning; set `TMPDIR` to a private directory on that volume if necessary.
+On Linux the target filesystem must support `O_TMPFILE` and
+procfs-backed descriptor links. Other systems and unsupported filesystems fail
+safely rather than using a potentially unsafe publication method. If the target
+directory is moved during publication, an error can indicate that the package
+may remain in the original directory.
+
+The verifier limits the catalog to 128 MiB, the report to 1 MiB, the manifest
+to 4 KiB and the ZIP to 130 MiB. Additional per-artifact row and byte limits
+apply. Replaying all stages consumes CPU and temporary disk space; budget
+violations fail explicitly rather than silently truncating the investigation.
+
+The [architecture](docs/architecture.md) describes the investigation chain;
+the [roadmap](docs/roadmap.md) records known boundaries and future work.
+
+## Project map
+
+`signaltrail/ingest` reads bounded source snapshots; `storage` maintains the
+artifact catalog; `normalize`, `quality`, `correlation` and `alerts` implement
+the four processing stages; `delivery` builds and verifies independent bundles.
+`tests` contains behavioral and end-to-end tests, and `tools` contains the
+offline builder and historical stage verifier.
 
 ## Build and test
 
