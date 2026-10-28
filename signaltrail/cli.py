@@ -1,9 +1,17 @@
-"""Command-line entry point."""
+"""JSON command-line interface to an offline investigation."""
 
 import argparse
 from collections.abc import Sequence
+from dataclasses import asdict
+from itertools import islice
+import json
+import sqlite3
+import sys
 
 from signaltrail import __version__
+from signaltrail.ingest import IngestError, ParseLimits, open_source, parse_source
+from signaltrail.profile import ProfileError, profile_events
+from signaltrail.storage import Storage, StorageError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -12,11 +20,92 @@ def build_parser() -> argparse.ArgumentParser:
         description="Investigate event logs in an offline workspace.",
     )
     parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument(
+        "--db", default="signaltrail.sqlite3", help="local artifact database"
+    )
+    commands = parser.add_subparsers(dest="command")
+    ingest = commands.add_parser("ingest", help="import a bounded JSONL or CSV source")
+    ingest.add_argument("source")
+    ingest.add_argument("--format", choices=("jsonl", "csv"), required=True)
+    for name in ("inspect", "verify", "events", "profile"):
+        command = commands.add_parser(name)
+        command.add_argument("artifact_id")
+        if name == "events":
+            command.add_argument("--limit", type=int, default=1000)
+        if name == "profile":
+            command.add_argument(
+                "--timestamp-field", help="JSON Pointer of timestamp field"
+            )
+    listing = commands.add_parser("list")
+    listing.add_argument("--limit", type=int, default=100)
+    listing.add_argument("--offset", type=int, default=0)
     return parser
+
+
+def execute(args: argparse.Namespace) -> dict:
+    with Storage(args.db) as store:
+        if args.command == "ingest":
+            limits = ParseLimits()
+            with open_source(args.source, limits) as snapshot:
+                records = parse_source(snapshot, args.format, limits)
+                metadata = {
+                    "source_sha256": snapshot.sha256,
+                    "source_size": snapshot.size,
+                    "format": args.format,
+                }
+                identifier = store.store_raw(
+                    ((record.line, record.value) for record in records), metadata
+                )
+                header = store.get(identifier, "raw")
+                return {"artifact_id": identifier, "record_count": header.record_count}
+        if args.command == "list":
+            return {
+                "artifacts": [
+                    asdict(item)
+                    for item in store.list_artifacts(args.limit, args.offset)
+                ]
+            }
+        if args.command == "inspect":
+            return asdict(store.get(args.artifact_id))
+        if args.command == "verify":
+            store.verify(args.artifact_id)
+            return {"artifact_id": args.artifact_id, "valid": True}
+        if args.command == "events":
+            if args.limit < 1 or args.limit > 1000:
+                raise ValueError("event limit must be between 1 and 1000")
+            store.verify(args.artifact_id)
+            records = list(islice(store.iterate(args.artifact_id), args.limit + 1))
+            return {
+                "events": [
+                    {"line": line, "value": value}
+                    for line, value in records[: args.limit]
+                ],
+                "truncated": len(records) > args.limit,
+            }
+        if args.command == "profile":
+            store.verify(args.artifact_id, "raw")
+            events = (value for _, value in store.iterate(args.artifact_id, "raw"))
+            return profile_events(events, timestamp_field=args.timestamp_field)
+    raise ValueError("a command is required")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    parser.parse_args(argv)
-    parser.print_help()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        result = execute(args)
+    except (
+        IngestError,
+        StorageError,
+        ProfileError,
+        ValueError,
+        OSError,
+        sqlite3.Error,
+    ) as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
     return 0
