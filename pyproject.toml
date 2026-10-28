@@ -1,0 +1,9 @@
+[project]
+name = "signaltrail"
+version = "0.1.0"
+description = "Offline event log investigation"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+signaltrail = "signaltrail.cli:main"
