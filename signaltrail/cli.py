@@ -11,6 +11,7 @@ import sys
 
 from signaltrail import __version__
 from signaltrail.configio import load_config
+from signaltrail.correlation.compare import compare_correlation
 from signaltrail.correlation.config import parse_correlation_config
 from signaltrail.correlation.report import correlation_preview, correlation_report
 from signaltrail.correlation.service import correlate, replay_correlation
@@ -119,6 +120,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     correlate_report.add_argument("artifact_id")
     correlate_report.add_argument("--sample-limit", type=int, default=20)
+    correlation_comparison = commands.add_parser(
+        "correlation-compare", help="compare time windows"
+    )
+    correlation_comparison.add_argument("artifact_id")
+    correlation_comparison.add_argument("--left", required=True)
+    correlation_comparison.add_argument("--right", required=True)
+    correlation_comparison.add_argument("--sample-limit", type=int, default=20)
     correlate_replay = commands.add_parser(
         "replay-correlation", help="recompute correlated groups"
     )
@@ -193,6 +201,14 @@ def execute(args: argparse.Namespace) -> dict:
             )
         if args.command == "correlation-report":
             return correlation_report(store, args.artifact_id, args.sample_limit)
+        if args.command == "correlation-compare":
+            return compare_correlation(
+                store,
+                args.artifact_id,
+                parse_correlation_config(load_config(args.left)),
+                parse_correlation_config(load_config(args.right)),
+                args.sample_limit,
+            )
         if args.command == "replay-correlation":
             return replay_correlation(store, args.artifact_id)
         if args.command == "list":
