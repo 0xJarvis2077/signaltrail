@@ -1,10 +1,12 @@
 """Value-free, bounded correlation previews and replayed reports."""
 
 import hashlib
+import tempfile
 from collections.abc import Generator
 from contextlib import closing
 from copy import deepcopy
 from itertools import zip_longest
+from pathlib import Path
 from typing import Any, cast
 
 from signaltrail.correlation.config import CorrelationConfig, parse_correlation_config
@@ -91,6 +93,35 @@ def _summary(
     }
 
 
+def _check_publishable(
+    store: Storage,
+    config: CorrelationConfig,
+    groups: list[tuple[int, dict[str, Any]]],
+) -> None:
+    """Exercise the exact catalog write constraints in a disposable store.
+
+    Upstream semantics were already checked against the source snapshot. The
+    temporary parents are placeholders solely for the foreign-key contract;
+    they avoid copying or replaying the original data a second time. Parent ID
+    contents do not affect the write limits, and the output metadata/records
+    are exactly those that the real publication would supply.
+    """
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="signaltrail-correlation-preview-"
+        ) as directory,
+        Storage(Path(directory) / "preview.sqlite", limits=store.limits) as scratch,
+    ):
+        raw = scratch.store_raw([], {"source_sha256": "0" * 64, "source_size": 0})
+        parent = scratch.store("validated", raw, {}, [])
+        scratch.store(
+            "correlated",
+            parent,
+            {"correlation_version": CORRELATION_VERSION, "config": config.as_dict()},
+            groups,
+        )
+
+
 def correlation_preview(
     store: Storage,
     validated_id: str,
@@ -108,6 +139,7 @@ def correlation_preview(
     frozen = _config(config)
     with store.read_snapshot():
         quality, groups = _evaluate(store, validated_id, frozen)
+        _check_publishable(store, frozen, groups)
         return _summary(validated_id, frozen, quality, groups, sample_limit)
 
 
