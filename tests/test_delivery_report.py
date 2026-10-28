@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -148,7 +149,7 @@ class DeliveryReportTests(unittest.TestCase):
         ids = self.example()
         with self.assertRaisesRegex(InvalidArtifact, "expected alerted"):
             make_report(self.store, ids[-2])
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=?", (ids[-1],)
             )
@@ -233,7 +234,7 @@ class DeliveryReportTests(unittest.TestCase):
             result = original(store, artifact_id, sample_limit)
             if not changed:
                 changed = True
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value='{}' WHERE artifact_id=?",
                         (artifact_id,),

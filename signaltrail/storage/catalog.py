@@ -56,7 +56,7 @@ class Storage:
         try:
             self._connection.execute("PRAGMA foreign_keys=ON")
             initialize(self._connection)
-        except Exception:
+        except BaseException:
             self._connection.close()
             raise
 

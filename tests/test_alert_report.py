@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -248,7 +249,7 @@ class AlertReportTests(unittest.TestCase):
     def test_tampered_alerted_artifact_fails_report(self):
         _, _, _, correlated = self.example()
         alerted = evaluate_alerts(self.store, correlated, self.config)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=?", (alerted,)
             )
@@ -348,7 +349,7 @@ class AlertReportTests(unittest.TestCase):
             result = original(artifact_id, expected_kind)
             if artifact_id == alerted and not changed:
                 changed = True
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value='{}' WHERE artifact_id=?", (alerted,)
                     )

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 
@@ -112,7 +113,7 @@ class ImportCliEdgesTests(unittest.TestCase):
             "field count", self.failure("ingest", str(source), "--format", "csv")
         )
         self.assertEqual(self.success("list")["artifacts"], [])
-        with sqlite3.connect(self.db) as connection:
+        with closing(sqlite3.connect(self.db)) as connection, connection:
             self.assertEqual(
                 connection.execute("SELECT COUNT(*) FROM records").fetchone()[0], 0
             )
@@ -129,7 +130,7 @@ class ImportCliEdgesTests(unittest.TestCase):
         source = self.root / "input.jsonl"
         source.write_text('{"message":"original"}\n', encoding="utf-8")
         artifact = self.ingest(source)
-        with sqlite3.connect(self.db) as connection:
+        with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value=? WHERE artifact_id=? AND position=0",
                 ('{"message":"changed"}', artifact),

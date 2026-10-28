@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -248,7 +249,7 @@ class AlertCompareTests(unittest.TestCase):
                 compare_alerts(
                     self.store, self.correlated, recipe("left"), recipe("right")
                 )
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value=? WHERE artifact_id=? AND position=0",
                 ('{"bad":true}', self.correlated),
@@ -287,7 +288,7 @@ class AlertCompareTests(unittest.TestCase):
         def race(engine, group):
             nonlocal changed
             if not changed:
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value=? WHERE artifact_id=? AND position=1",
                         ('{"changed":true}', self.correlated),

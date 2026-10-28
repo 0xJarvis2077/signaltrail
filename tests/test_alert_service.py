@@ -3,6 +3,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -192,7 +193,7 @@ class AlertServiceTests(unittest.TestCase):
 
     def test_corrupted_ancestor_is_rejected(self):
         raw, _, _, correlated = self.chain([(1, BASE)])
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("UPDATE records SET value=? WHERE artifact_id=?", ("{}", raw))
         with self.assertRaises(ArtifactCorrupt):
             evaluate_alerts(self.store, correlated, self.config)
@@ -278,7 +279,7 @@ class AlertServiceTests(unittest.TestCase):
     def test_replay_keeps_a_single_snapshot_during_concurrent_change(self):
         raw, _, _, correlated = self.chain([(1, BASE)])
         alerted = evaluate_alerts(self.store, correlated, self.config)
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             self.assertEqual(
                 conn.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal"
             )
@@ -291,7 +292,7 @@ class AlertServiceTests(unittest.TestCase):
             nonlocal changed
             if not changed:
                 changed = True
-                with sqlite3.connect(self.path) as conn:
+                with closing(sqlite3.connect(self.path)) as conn, conn:
                     conn.execute(
                         "UPDATE records SET value=? WHERE artifact_id=?", ("{}", raw)
                     )

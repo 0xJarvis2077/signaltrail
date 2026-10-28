@@ -3,6 +3,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -177,7 +178,7 @@ class QualityServiceTests(unittest.TestCase):
 
     def test_corruption_of_input_or_ancestor_is_detected(self):
         raw, normalized = self.chain([(1, VALID)])
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("UPDATE records SET value=? WHERE artifact_id=?", ("{}", raw))
         with self.assertRaises(ArtifactCorrupt):
             validate(self.store, normalized, self.config)
@@ -300,7 +301,7 @@ class QualityServiceTests(unittest.TestCase):
 
     def test_preview_replays_and_reads_the_same_snapshot_during_concurrent_write(self):
         raw, normalized = self.chain([(1, VALID)])
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             self.assertEqual(
                 connection.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal"
             )
@@ -311,7 +312,7 @@ class QualityServiceTests(unittest.TestCase):
             nonlocal changed
             if not changed:
                 changed = True
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value=? WHERE artifact_id=?", ("{}", raw)
                     )

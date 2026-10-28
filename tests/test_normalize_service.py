@@ -3,6 +3,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -137,7 +138,7 @@ class NormalizeServiceTests(unittest.TestCase):
         with self.assertRaises(ArtifactNotFound):
             normalize(self.store, "f" * 64, self.config)
         raw = self.raw([(1, VALID)])
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("UPDATE records SET value=? WHERE artifact_id=?", ("{}", raw))
         with self.assertRaises(ArtifactCorrupt):
             normalize(self.store, raw, self.config)

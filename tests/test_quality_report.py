@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -199,7 +200,7 @@ class QualityReportTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidArtifact, "expected validated"):
             quality_report(self.store, normalized)
         validated = validate(self.store, normalized, self.config)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=?", (validated,)
             )
@@ -268,7 +269,7 @@ class QualityReportTests(unittest.TestCase):
             result = original(artifact_id, expected_kind)
             if artifact_id == validated and not changed:
                 changed = True
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value='{}' WHERE artifact_id=?",
                         (validated,),

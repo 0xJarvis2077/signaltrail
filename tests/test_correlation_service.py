@@ -3,6 +3,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -190,7 +191,7 @@ class CorrelationServiceTests(unittest.TestCase):
         with self.assertRaises(QualityServiceError):
             correlate(self.store, forged, self.config)
         self.assertEqual(self.ids(), before)
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("UPDATE records SET value=? WHERE artifact_id=?", ("{}", raw))
         with self.assertRaises(ArtifactCorrupt):
             correlate(self.store, validated, self.config)

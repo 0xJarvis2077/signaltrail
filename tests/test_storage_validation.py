@@ -2,8 +2,10 @@
 
 import sqlite3
 import tempfile
-from pathlib import Path
 import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
 
 from signaltrail.storage import InvalidArtifact, Limits, Storage, StorageError
 
@@ -19,7 +21,7 @@ class StorageValidationTests(unittest.TestCase):
         self.addCleanup(self.store.close)
 
     def artifact_count(self):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             return connection.execute("SELECT COUNT(*) FROM artifacts").fetchone()[0]
 
     def test_bad_source_metadata_is_rejected(self):
@@ -64,9 +66,28 @@ class StorageValidationTests(unittest.TestCase):
 
     def test_refuses_unrelated_database(self):
         path = Path(self.tmp.name) / "other.sqlite"
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection, connection:
             connection.execute("CREATE TABLE other (value TEXT)")
         with self.assertRaises(StorageError):
             Storage(path)
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection, connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 0)
+
+    def test_connection_is_closed_if_initialization_is_interrupted(self):
+        real_connect = sqlite3.connect
+        opened = []
+
+        def capture(*args, **kwargs):
+            connection = real_connect(*args, **kwargs)
+            opened.append(connection)
+            return connection
+
+        with (
+            patch("signaltrail.storage.catalog.sqlite3.connect", side_effect=capture),
+            patch("signaltrail.storage.catalog.initialize", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            Storage(Path(self.tmp.name) / "interrupted.sqlite")
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            opened[0].execute("SELECT 1")

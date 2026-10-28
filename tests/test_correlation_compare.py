@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -162,7 +163,7 @@ class CorrelationCompareTests(unittest.TestCase):
             self.assertRaisesRegex(CorrelationServiceError, "budget"),
         ):
             compare_correlation(self.store, self.validated, config(60), config(90))
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value=? WHERE artifact_id=? AND position=0",
                 ('{"bad":true}', self.validated),
@@ -204,7 +205,7 @@ class CorrelationCompareTests(unittest.TestCase):
         def race(engine, line, event):
             nonlocal changed
             if not changed:
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value=? WHERE artifact_id=? AND position=2",
                         ('{"changed":true}', self.validated),

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 
@@ -207,7 +208,7 @@ class DeliveryCliEdgesTests(unittest.TestCase):
 
     def test_corrupt_ancestor_prevents_export_and_leaves_no_output(self) -> None:
         before = self.ids()
-        with sqlite3.connect(self.db) as connection:
+        with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=?", (self.raw,)
             )

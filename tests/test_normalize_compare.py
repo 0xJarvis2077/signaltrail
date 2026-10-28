@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -164,7 +165,7 @@ class NormalizeCompareTests(unittest.TestCase):
         child = self.store.store("normalized", raw, {}, [])
         with self.assertRaisesRegex(InvalidArtifact, "expected raw"):
             compare(self.store, child, self.left, self.right)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=?", (raw,)
             )
@@ -180,7 +181,7 @@ class NormalizeCompareTests(unittest.TestCase):
 
         def modify_after_verification(artifact_id, expected_kind=None):
             result = original_verify(artifact_id, expected_kind)
-            with sqlite3.connect(self.path) as other:
+            with closing(sqlite3.connect(self.path)) as other, other:
                 other.execute(
                     "UPDATE records SET value='{}' WHERE artifact_id=?", (raw,)
                 )

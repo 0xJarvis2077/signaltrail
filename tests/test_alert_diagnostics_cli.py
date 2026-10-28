@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 
@@ -250,7 +251,7 @@ class AlertDiagnosticsCliTests(unittest.TestCase):
             "artifact_id"
         ]
         before = self.ids()
-        with sqlite3.connect(self.db) as connection:
+        with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=? AND position=0",
                 (self.correlated,),

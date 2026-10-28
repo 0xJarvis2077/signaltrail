@@ -2,8 +2,9 @@
 
 import sqlite3
 import tempfile
-from pathlib import Path
 import unittest
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 from signaltrail.storage import ArtifactCorrupt, Storage
@@ -21,7 +22,7 @@ class IntegrityTests(unittest.TestCase):
         self.identity = self.store.store_raw([(1, {"value": "original"})], META)
 
     def mutate(self, sql, args):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(sql, args)
 
     def test_modified_record_detected_and_not_reused(self):
@@ -55,7 +56,7 @@ class IntegrityTests(unittest.TestCase):
     def test_verify_uses_one_read_snapshot_during_concurrent_change(self):
         # WAL permits the second connection to commit while the reader keeps its
         # earlier snapshot, making this interleaving deterministic without sleeps.
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             self.assertEqual(conn.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
         original_get = self.store.get
         changed = False
@@ -76,7 +77,7 @@ class IntegrityTests(unittest.TestCase):
             self.store.verify(self.identity)
 
     def test_snapshot_keeps_verify_and_record_read_on_same_version(self):
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             self.assertEqual(conn.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
         with self.store.read_snapshot():
             self.store.verify(self.identity)

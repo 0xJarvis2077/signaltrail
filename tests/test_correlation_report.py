@@ -4,6 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -211,7 +212,7 @@ class CorrelationReportTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidArtifact, "expected correlated"):
             correlation_report(self.store, raw)
         correlated = correlate(self.store, validated, self.config)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=?", (correlated,)
             )
@@ -289,7 +290,7 @@ class CorrelationReportTests(unittest.TestCase):
             result = original(artifact_id, expected_kind)
             if artifact_id == correlated and not changed:
                 changed = True
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value='{}' WHERE artifact_id=?",
                         (correlated,),

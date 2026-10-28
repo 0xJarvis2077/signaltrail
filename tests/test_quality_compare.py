@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -191,7 +192,7 @@ class QualityCompareTests(unittest.TestCase):
             )
         self.store.limits = Limits()
         self.assertEqual(self.store.list_artifacts(), before)
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value=? WHERE artifact_id=? AND position=0",
                 ('{"tampered":true}', self.normalized),
@@ -232,7 +233,7 @@ class QualityCompareTests(unittest.TestCase):
         def race(evaluator, event):
             nonlocal changed
             if not changed:
-                with sqlite3.connect(self.path) as connection:
+                with closing(sqlite3.connect(self.path)) as connection, connection:
                     connection.execute(
                         "UPDATE records SET value=? WHERE artifact_id=? AND position=2",
                         ('{"changed":true}', self.normalized),

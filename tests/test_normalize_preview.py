@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -105,7 +106,7 @@ class PreviewTests(unittest.TestCase):
         other = self.store.store("other", artifact, {}, [])
         with self.assertRaises(InvalidArtifact):
             preview(self.store, other, recipe())
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute(
                 "UPDATE records SET value=? WHERE artifact_id=? AND position=0",
                 ('{"x":1}', artifact),

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 
@@ -209,7 +210,7 @@ class CorrelationDiagnosticsCliTests(unittest.TestCase):
             "correlate", self.validated, "--config", str(self.left)
         )["artifact_id"]
         before = self.ids()
-        with sqlite3.connect(self.db) as connection:
+        with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.execute(
                 "UPDATE records SET value='{}' WHERE artifact_id=? AND position=0",
                 (correlated,),
