@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "rules": [
+    {"id": "entity-required", "op": "required", "field": "entity"},
+    {"id": "time-required", "op": "required", "field": "timestamp"},
+    {"id": "event-identity", "op": "unique", "fields": ["timestamp", "entity", "message"]}
+  ]
+}

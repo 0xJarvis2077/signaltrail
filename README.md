@@ -3,8 +3,9 @@
 SignalTrail is an offline event investigation tool. Its current version imports
 JSONL, CSV, logfmt, and RFC 5424 syslog files into an immutable local catalog,
 preserves a source digest and line numbers, verifies stored artifacts, profiles
-event fields, and normalizes them using explicit mappings. Python 3.11 or newer
-is required; runtime and build use the standard library only.
+event fields, normalizes them using explicit mappings, and applies quality
+rules with quarantine and reproducible reports. Python 3.11 or newer is
+required; runtime and build use the standard library only.
 
 ```sh
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 ingest examples/events.jsonl --format jsonl
@@ -44,6 +45,16 @@ checks every source event and reports issue counts and bounded line-number
 samples. `normalize-compare ARTIFACT_ID --left CONFIG --right CONFIG` compares
 two recipes without publishing an artifact. Both commands operate on a single
 verified read snapshot and omit event values from their diagnostic samples.
+
+`validate NORMALIZED_ID --config examples/quality.json` checks normalized
+events and creates a new `validated` artifact; every source line is marked
+accepted or quarantined with rule identifiers and issue codes. `quality-preview`
+evaluates rules without publishing; `quality-report VALIDATED_ID` verifies the
+saved decisions and reports counts with bounded line-number samples.
+`replay-validation VALIDATED_ID` recomputes the decisions in a temporary store.
+Upstream normalization is also recomputed before quality processing, so a
+report checks the transformation recipe as well as artifact hashes. This incurs
+additional reads and temporary disk usage proportional to the input.
 
 The [architecture](docs/architecture.md) describes the planned investigation
 chain. Later stages are not yet available.
