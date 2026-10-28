@@ -17,6 +17,9 @@ from signaltrail.normalize.config import parse_config
 from signaltrail.normalize.preview import preview
 from signaltrail.normalize.service import normalize, replay_normalization
 from signaltrail.profile import ProfileError, profile_events
+from signaltrail.quality.config import parse_quality_config
+from signaltrail.quality.report import quality_preview, quality_report
+from signaltrail.quality.service import replay_validation, validate
 from signaltrail.storage import Storage, StorageError
 
 
@@ -69,6 +72,26 @@ def build_parser() -> argparse.ArgumentParser:
         "replay-normalization", help="recompute a normalized artifact"
     )
     replay.add_argument("artifact_id")
+    validator = commands.add_parser(
+        "validate", help="apply quality rules to normalized events"
+    )
+    validator.add_argument("artifact_id")
+    validator.add_argument("--config", required=True)
+    check = commands.add_parser(
+        "quality-preview", help="preview quality rules without writing"
+    )
+    check.add_argument("artifact_id")
+    check.add_argument("--config", required=True)
+    check.add_argument("--sample-limit", type=int, default=20)
+    report = commands.add_parser(
+        "quality-report", help="verify and summarize quality decisions"
+    )
+    report.add_argument("artifact_id")
+    report.add_argument("--sample-limit", type=int, default=20)
+    replay_quality = commands.add_parser(
+        "replay-validation", help="recompute quality decisions"
+    )
+    replay_quality.add_argument("artifact_id")
     return parser
 
 
@@ -109,6 +132,16 @@ def execute(args: argparse.Namespace) -> dict:
             )
         if args.command == "replay-normalization":
             return replay_normalization(store, args.artifact_id)
+        if args.command == "validate":
+            config = parse_quality_config(load_config(args.config))
+            return {"artifact_id": validate(store, args.artifact_id, config)}
+        if args.command == "quality-preview":
+            config = parse_quality_config(load_config(args.config))
+            return quality_preview(store, args.artifact_id, config, args.sample_limit)
+        if args.command == "quality-report":
+            return quality_report(store, args.artifact_id, args.sample_limit)
+        if args.command == "replay-validation":
+            return replay_validation(store, args.artifact_id)
         if args.command == "list":
             return {
                 "artifacts": [
@@ -163,6 +196,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
-    if args.command == "replay-normalization" and result["matched"] is False:
+    if (
+        args.command in ("replay-normalization", "replay-validation")
+        and result["matched"] is False
+    ):
         return 1
     return 0
