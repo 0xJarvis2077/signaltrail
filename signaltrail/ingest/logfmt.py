@@ -92,5 +92,6 @@ def read_logfmt(lines: BoundedLines, limits: ParseLimits) -> Iterator[Record]:
         count += 1
         if count > limits.max_records:
             raise InputLimitError(f"line {lines.line}: max_records exceeded")
-        text = text.removesuffix("\n").removesuffix("\r")
+        if text.endswith("\n"):
+            text = text[:-1].removesuffix("\r")
         yield Record(lines.line, _parse_line(text, limits, lines.line))

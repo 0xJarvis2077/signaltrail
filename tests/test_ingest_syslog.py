@@ -107,6 +107,11 @@ class SyslogTests(unittest.TestCase):
         with self.assertRaises(InputFormatError):
             self.read(b"<1>1 - h a p m - \xff\n")
 
+    def test_only_crlf_terminator_is_removed(self) -> None:
+        records = self.read(b"<1>1 - h a p m - first\r\n<1>1 - h a p m - second\r")
+        self.assertEqual(records[0].value["message"], "first")
+        self.assertEqual(records[1].value["message"], "second\r")
+
 
 if __name__ == "__main__":
     unittest.main()

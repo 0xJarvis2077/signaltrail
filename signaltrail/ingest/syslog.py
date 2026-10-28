@@ -4,6 +4,7 @@ The transport uses the existing UTF-8, NUL-free line reader; arbitrary binary
 MSG and multi-line wire framing are therefore outside this adapter. HEADER and
 STRUCTURED-DATA follow RFC 5424. Repeated SD parameters retain their order.
 An absent MSG is ``None`` and an explicitly empty MSG is ``""``.
+Registered SD-ID names are not checked against the IANA registry.
 """
 
 import re
@@ -42,7 +43,12 @@ def _sd_id(value: str, line: int) -> str:
     _name(value, line)
     if "@" in value:
         prefix, separator, enterprise = value.partition("@")
-        if not prefix or not separator or not enterprise.isascii() or not enterprise.isdigit():
+        if (
+            not prefix
+            or not separator
+            or not enterprise.isascii()
+            or not enterprise.isdigit()
+        ):
             raise InputFormatError(f"line {line}: invalid syslog enterprise SD-ID")
     return value
 
@@ -154,5 +160,6 @@ def read_syslog(lines: BoundedLines, limits: ParseLimits) -> Iterator[Record]:
         count += 1
         if count > limits.max_records:
             raise InputLimitError(f"line {lines.line}: max_records exceeded")
-        text = text.removesuffix("\n").removesuffix("\r")
+        if text.endswith("\n"):
+            text = text[:-1].removesuffix("\r")
         yield Record(lines.line, _parse_line(text, limits, lines.line))

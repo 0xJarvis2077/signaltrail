@@ -87,6 +87,11 @@ class LogfmtTests(unittest.TestCase):
             ):
                 list(read_logfmt(BoundedLines(stream, snapshot, limits), limits))
 
+    def test_only_crlf_terminator_is_removed(self) -> None:
+        self.assertEqual(self.read(b"value=ok\r\n")[0].value, {"value": "ok"})
+        with self.assertRaises(InputFormatError):
+            self.read(b"value=bad\r")
+
 
 if __name__ == "__main__":
     unittest.main()
