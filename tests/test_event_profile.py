@@ -1,0 +1,168 @@
+"""Behavioral tests for bounded, value-free event summaries."""
+
+import json
+import unittest
+from datetime import UTC, datetime
+
+from signaltrail.profile import ProfileError, ProfileLimits, profile_events
+
+
+class ProfileTests(unittest.TestCase):
+    def test_nested_fields_presence_null_and_types(self) -> None:
+        events = [
+            {"actor": {"id": "private", "ok": True}, "n": None},
+            {"actor": {"id": 7}, "n": 1.5},
+            {"actor": None, "list": [{"secret": "not indexed"}]},
+        ]
+        report = profile_events(iter(events))
+        fields = {item["path"]: item for item in report["fields"]}
+        self.assertEqual(report["event_count"], 3)
+        self.assertEqual(
+            list(fields), ["/actor", "/actor/id", "/actor/ok", "/list", "/n"]
+        )
+        self.assertEqual(fields["/actor"]["types"], {"null": 1, "object": 2})
+        self.assertEqual(fields["/actor/id"]["types"], {"integer": 1, "string": 1})
+        self.assertEqual(fields["/actor/id"]["missing"], 1)
+        self.assertEqual(fields["/actor/id"]["presence_rate"], 2 / 3)
+        self.assertEqual(fields["/n"]["null_count"], 1)
+        self.assertEqual(fields["/actor/ok"]["types"], {"boolean": 1})
+        self.assertNotIn("private", json.dumps(report))
+        self.assertNotIn("not indexed", json.dumps(report))
+
+    def test_json_pointer_escaping_prevents_path_collisions(self) -> None:
+        report = profile_events([{"a/b": 1, "a": {"b": 2}, "~": 3, "": 4}])
+        paths = [item["path"] for item in report["fields"]]
+        self.assertEqual(paths, ["/", "/a", "/a/b", "/a~1b", "/~0"])
+
+    def test_order_independent_aggregate_and_generator(self) -> None:
+        events = [{"z": 1, "a": {"b": "x"}}, {"a": None}]
+        self.assertEqual(profile_events(iter(events)), profile_events(reversed(events)))
+
+    def test_empty_input(self) -> None:
+        report = profile_events([], timestamp_field="/time")
+        self.assertEqual(report["event_count"], 0)
+        self.assertEqual(report["fields"], [])
+        self.assertEqual(
+            report["timestamp"],
+            {
+                "path": "/time",
+                "valid": 0,
+                "invalid": 0,
+                "min_utc": None,
+                "max_utc": None,
+            },
+        )
+
+    def test_timestamp_range_uses_explicit_path_and_utc(self) -> None:
+        report = profile_events(
+            [
+                {"meta": {"when": "2026-01-01T10:00:00+09:00"}},
+                {"meta": {"when": "2026-01-01T02:00:00Z"}},
+                {"meta": {"when": "2026-01-01T00:00:00"}},
+                {"meta": {"when": "2026-01-01T00:00:00-00:00"}},
+                {"meta": {"when": None}},
+                {"meta": {"when": 42}},
+                {},
+            ],
+            timestamp_field="/meta/when",
+        )
+        self.assertEqual(
+            report["timestamp"],
+            {
+                "path": "/meta/when",
+                "valid": 2,
+                "invalid": 3,
+                "min_utc": "2026-01-01T01:00:00.000000Z",
+                "max_utc": "2026-01-01T02:00:00.000000Z",
+            },
+        )
+        self.assertNotIn("2026-01-01T10:00:00+09:00", json.dumps(report))
+
+    def test_no_timestamp_range_unless_explicitly_requested(self) -> None:
+        report = profile_events([{"time": "2026-01-01T00:00:00Z"}])
+        self.assertNotIn("timestamp", report)
+        self.assertNotIn("2026-01-01", json.dumps(report))
+
+    def test_invalid_pointer_is_rejected(self) -> None:
+        for path in ("time", "/bad~2path", "/bad~"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                profile_events([], timestamp_field=path)
+
+    def test_rejects_values_outside_json_data_model(self) -> None:
+        for value in (
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            2**256,
+            b"bytes",
+            datetime.now(UTC),
+        ):
+            with self.subTest(value=repr(value)), self.assertRaises(ProfileError):
+                profile_events([{"value": value}])
+        with self.assertRaises(ProfileError):
+            profile_events([{1: "invalid key"}])
+        with self.assertRaises(ProfileError):
+            profile_events([[1, 2]])
+
+    def test_values_inside_arrays_are_validated_without_exposing_keys(self) -> None:
+        with self.assertRaises(ProfileError):
+            profile_events([{"entries": [{"nested": float("nan")}]}])
+        report = profile_events([{"entries": [{"nested": "sensitive"}]}])
+        self.assertEqual([field["path"] for field in report["fields"]], ["/entries"])
+
+    def test_invalid_unicode_and_exception_does_not_contain_payload(self) -> None:
+        with self.assertRaises(ProfileError) as caught:
+            profile_events([{"key": "secret\ud800"}])
+        self.assertNotIn("secret", str(caught.exception))
+
+
+class ProfileBudgetTests(unittest.TestCase):
+    def test_limits_must_be_positive_integers_with_safe_depth(self) -> None:
+        for kwargs in (
+            {"max_events": 0},
+            {"max_fields": True},
+            {"max_nodes": 1.5},
+            {"max_depth": 65},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                ProfileLimits(**kwargs)
+
+    def test_event_limit_fails_without_returning_partial_result(self) -> None:
+        with self.assertRaisesRegex(ProfileError, "event budget"):
+            profile_events([{}, {}], limits=ProfileLimits(max_events=1))
+
+    def test_field_limit_counts_nested_paths(self) -> None:
+        with self.assertRaisesRegex(ProfileError, "field budget"):
+            profile_events([{"a": {"b": 1}}], limits=ProfileLimits(max_fields=1))
+
+    def test_depth_limit_includes_array_contents(self) -> None:
+        with self.assertRaisesRegex(ProfileError, "depth"):
+            profile_events([{"a": [[1]]}], limits=ProfileLimits(max_depth=2))
+
+    def test_node_budget_applies_to_nested_values(self) -> None:
+        with self.assertRaisesRegex(ProfileError, "node budget"):
+            profile_events([{"a": [1, 2, 3]}], limits=ProfileLimits(max_nodes=4))
+
+    def test_path_budget_counts_escaped_utf8_bytes(self) -> None:
+        with self.assertRaisesRegex(ProfileError, "field path budget"):
+            profile_events([{"a/": {"é": 1}}], limits=ProfileLimits(max_path_bytes=6))
+        result = profile_events(
+            [{"a/": {"é": 1}}], limits=ProfileLimits(max_path_bytes=7)
+        )
+        self.assertEqual(result["fields"][1]["path"], "/a~1/é")
+
+    def test_text_budget_counts_utf8_keys_and_array_values(self) -> None:
+        with self.assertRaisesRegex(ProfileError, "text byte budget"):
+            profile_events([{"字": ["é"]}], limits=ProfileLimits(max_text_bytes=4))
+        report = profile_events([{"字": ["é"]}], limits=ProfileLimits(max_text_bytes=5))
+        self.assertEqual(report["event_count"], 1)
+
+    def test_recursive_objects_are_stopped_by_depth_budget(self) -> None:
+        event = {}
+        event["self"] = event
+        with self.assertRaisesRegex(ProfileError, "depth"):
+            profile_events([event], limits=ProfileLimits(max_depth=3))
+
+
+if __name__ == "__main__":
+    unittest.main()
