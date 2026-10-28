@@ -78,6 +78,7 @@ class ConfigTests(unittest.TestCase):
             {1: "info"},
             {"\ud800": "info"},
             {"a" * 129: "info"},
+            {"İ" * 43: "info"},
             {str(i): "info" for i in range(129)},
         ]
         for aliases in invalid:

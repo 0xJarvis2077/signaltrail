@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "timestamp": "/time",
+  "severity": "/severity",
+  "entity": "/host",
+  "message": "/message",
+  "severity_map": {"info": "info", "warning": "warning", "error": "error"},
+  "on_error": "quarantine"
+}

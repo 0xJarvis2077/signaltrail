@@ -19,7 +19,7 @@ class ConfigIoTests(unittest.TestCase):
     def test_ambiguous_and_invalid_json_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "config.json"
-            for source in (b'{"x":{"a":1,"a":2}}', b'{"x":NaN}', b'[]', b'\xff', b'{'):
+            for source in (b'{"x":{"a":1,"a":2}}', b'{"x":NaN}', b"[]", b"\xff", b"{"):
                 with self.subTest(source=source):
                     path.write_bytes(source)
                     with self.assertRaises(ValueError):

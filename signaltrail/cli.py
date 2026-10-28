@@ -10,7 +10,10 @@ import sqlite3
 import sys
 
 from signaltrail import __version__
+from signaltrail.configio import load_config
 from signaltrail.ingest import IngestError, ParseLimits, open_source, parse_source
+from signaltrail.normalize.config import parse_config
+from signaltrail.normalize.service import normalize, replay_normalization
 from signaltrail.profile import ProfileError, profile_events
 from signaltrail.storage import Storage, StorageError
 
@@ -27,7 +30,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
     ingest = commands.add_parser("ingest", help="import a bounded event source")
     ingest.add_argument("source")
-    ingest.add_argument("--format", choices=("jsonl", "csv", "logfmt", "syslog"), required=True)
+    ingest.add_argument(
+        "--format", choices=("jsonl", "csv", "logfmt", "syslog"), required=True
+    )
     for name in ("inspect", "verify", "events", "profile"):
         command = commands.add_parser(name)
         command.add_argument("artifact_id")
@@ -40,6 +45,15 @@ def build_parser() -> argparse.ArgumentParser:
     listing = commands.add_parser("list")
     listing.add_argument("--limit", type=int, default=100)
     listing.add_argument("--offset", type=int, default=0)
+    normalizer = commands.add_parser(
+        "normalize", help="normalize an imported raw artifact"
+    )
+    normalizer.add_argument("artifact_id")
+    normalizer.add_argument("--config", required=True)
+    replay = commands.add_parser(
+        "replay-normalization", help="recompute a normalized artifact"
+    )
+    replay.add_argument("artifact_id")
     return parser
 
 
@@ -59,6 +73,12 @@ def execute(args: argparse.Namespace) -> dict:
                 )
                 header = store.get(identifier, "raw")
                 return {"artifact_id": identifier, "record_count": header.record_count}
+        if args.command == "normalize":
+            config = parse_config(load_config(args.config))
+            identifier = normalize(store, args.artifact_id, config)
+            return {"artifact_id": identifier}
+        if args.command == "replay-normalization":
+            return replay_normalization(store, args.artifact_id)
         if args.command == "list":
             return {
                 "artifacts": [

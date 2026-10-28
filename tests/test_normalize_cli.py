@@ -37,8 +37,18 @@ class NormalizeCliTests(unittest.TestCase):
 
     def invoke(self, *arguments):
         return subprocess.run(
-            [sys.executable, "-S", "-m", "signaltrail", "--db", str(self.db), *arguments],
-            capture_output=True, text=True, check=False,
+            [
+                sys.executable,
+                "-S",
+                "-m",
+                "signaltrail",
+                "--db",
+                str(self.db),
+                *arguments,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
         )
 
     def test_normalize_preserves_lineage_and_reports_invalid_fields(self):
@@ -57,7 +67,10 @@ class NormalizeCliTests(unittest.TestCase):
         self.assertEqual(rows[0]["value"]["severity"], "warning")
         self.assertEqual(rows[0]["value"]["issues"], [])
         self.assertEqual(rows[1]["value"]["timestamp"], None)
-        self.assertIn({"field": "timestamp", "code": "invalid_timestamp"}, rows[1]["value"]["issues"])
+        self.assertIn(
+            {"field": "timestamp", "code": "invalid_timestamp"},
+            rows[1]["value"]["issues"],
+        )
         repeated = self.invoke("normalize", self.raw_id, "--config", str(self.config))
         self.assertEqual(json.loads(repeated.stdout)["artifact_id"], identifier)
 

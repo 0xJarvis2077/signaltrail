@@ -1,10 +1,10 @@
 # SignalTrail
 
 SignalTrail is an offline event investigation tool. Its current version imports
-JSONL, CSV, logfmt, and RFC 5424 syslog files into an immutable local catalog, preserves a source digest
-and line numbers, verifies stored artifacts, and profiles event fields without
-retaining value samples. Python 3.11 or newer is required; runtime and build
-use the standard library only.
+JSONL, CSV, logfmt, and RFC 5424 syslog files into an immutable local catalog,
+preserves a source digest and line numbers, verifies stored artifacts, profiles
+event fields, and normalizes them using explicit mappings. Python 3.11 or newer
+is required; runtime and build use the standard library only.
 
 ```sh
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 ingest examples/events.jsonl --format jsonl
@@ -19,6 +19,7 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 inspect ARTIFACT_ID
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 events ARTIFACT_ID
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 profile ARTIFACT_ID --timestamp-field /time
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 verify ARTIFACT_ID
+python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 normalize ARTIFACT_ID --config examples/normalize.json
 ```
 
 Source files are copied to a temporary snapshot before parsing. A malformed
@@ -26,9 +27,14 @@ record or exceeded budget aborts the import without publishing a partial
 artifact. CSV and logfmt fields remain text; JSONL preserves JSON values.
 Logfmt supports quoted values with documented escapes; syslog input is UTF-8,
 newline-delimited RFC 5424 version 1 (not binary or multiline wire frames).
-The database
-contains event payloads and should be protected like the original log files.
+The database contains event payloads and should be protected like the original log files.
 Profiles expose field names and, when explicitly requested, time ranges.
+Normalization creates a new artifact linked to the raw artifact. Its recipe
+specifies JSON Pointers, a severity map and an error policy. Timestamps must
+include an explicit offset and are converted to UTC; source lines are retained.
+The `fail` policy rolls back the whole output on an invalid event, while
+`quarantine` records issue codes for downstream review. Use
+`replay-normalization NORMALIZED_ID` to recompute in a disposable workspace.
 
 The [architecture](docs/architecture.md) describes the planned investigation
 chain. Later stages are not yet available.
