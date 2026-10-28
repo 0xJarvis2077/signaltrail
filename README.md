@@ -35,6 +35,15 @@ include an explicit offset and are converted to UTC; source lines are retained.
 The `fail` policy rolls back the whole output on an invalid event, while
 `quarantine` records issue codes for downstream review. Use
 `replay-normalization NORMALIZED_ID` to recompute in a disposable workspace.
+Integer severity values are matched by their decimal string against the explicit
+severity map, so syslog priority levels can be mapped without guessing. Boolean
+and floating-point severities are rejected.
+
+Before creating an output, `normalize-preview ARTIFACT_ID --config CONFIG`
+checks every source event and reports issue counts and bounded line-number
+samples. `normalize-compare ARTIFACT_ID --left CONFIG --right CONFIG` compares
+two recipes without publishing an artifact. Both commands operate on a single
+verified read snapshot and omit event values from their diagnostic samples.
 
 The [architecture](docs/architecture.md) describes the planned investigation
 chain. Later stages are not yet available.
