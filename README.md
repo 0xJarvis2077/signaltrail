@@ -108,7 +108,8 @@ apply. Replaying all stages consumes CPU and temporary disk space; budget
 violations fail explicitly rather than silently truncating the investigation.
 
 The [architecture](docs/architecture.md) describes the investigation chain;
-the [roadmap](docs/roadmap.md) records known boundaries and future work.
+the [milestones](docs/milestones.md) record historical boundaries and their
+verification, while the [roadmap](docs/roadmap.md) records future work.
 
 ## Project map
 

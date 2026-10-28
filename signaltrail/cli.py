@@ -1,14 +1,15 @@
 """JSON command-line interface to an offline investigation."""
 
 import argparse
-from collections.abc import Sequence
+import json
+import sqlite3
+import sys
+from collections.abc import Generator, Sequence
 from contextlib import closing
 from dataclasses import asdict
 from itertools import islice
 from pathlib import Path
-import json
-import sqlite3
-import sys
+from typing import Any
 
 from signaltrail import __version__
 from signaltrail.alerts.compare import compare_alerts
@@ -33,6 +34,19 @@ from signaltrail.quality.config import parse_quality_config
 from signaltrail.quality.report import quality_preview, quality_report
 from signaltrail.quality.service import replay_validation, validate
 from signaltrail.storage import Storage, StorageError
+
+
+def _read_records(
+    store: Storage, artifact_id: str, kind: str | None = None
+) -> Generator[tuple[int, dict[str, Any]], None, None]:
+    """Close the backing cursor if a caller stops early or raises."""
+    source = store.iterate(artifact_id, kind)
+    try:
+        yield from source
+    finally:
+        close = getattr(source, "close", None)
+        if callable(close):
+            close()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -183,20 +197,20 @@ def execute(args: argparse.Namespace) -> dict:
         if args.command == "ingest":
             limits = ParseLimits()
             with open_source(args.source, limits) as snapshot:
-                records = parse_source(snapshot, args.format, limits)
+                source_records = parse_source(snapshot, args.format, limits)
                 metadata = {
                     "source_sha256": snapshot.sha256,
                     "source_size": snapshot.size,
                     "format": args.format,
                 }
                 identifier = store.store_raw(
-                    ((record.line, record.value) for record in records), metadata
+                    ((record.line, record.value) for record in source_records), metadata
                 )
                 header = store.get(identifier, "raw")
                 return {"artifact_id": identifier, "record_count": header.record_count}
         if args.command == "normalize":
-            config = parse_config(load_config(args.config))
-            identifier = normalize(store, args.artifact_id, config)
+            normalize_config = parse_config(load_config(args.config))
+            identifier = normalize(store, args.artifact_id, normalize_config)
             return {"artifact_id": identifier}
         if args.command == "normalize-preview":
             return preview(
@@ -216,11 +230,13 @@ def execute(args: argparse.Namespace) -> dict:
         if args.command == "replay-normalization":
             return replay_normalization(store, args.artifact_id)
         if args.command == "validate":
-            config = parse_quality_config(load_config(args.config))
-            return {"artifact_id": validate(store, args.artifact_id, config)}
+            quality_config = parse_quality_config(load_config(args.config))
+            return {"artifact_id": validate(store, args.artifact_id, quality_config)}
         if args.command == "quality-preview":
-            config = parse_quality_config(load_config(args.config))
-            return quality_preview(store, args.artifact_id, config, args.sample_limit)
+            quality_preview_config = parse_quality_config(load_config(args.config))
+            return quality_preview(
+                store, args.artifact_id, quality_preview_config, args.sample_limit
+            )
         if args.command == "quality-report":
             return quality_report(store, args.artifact_id, args.sample_limit)
         if args.command == "quality-compare":
@@ -234,8 +250,10 @@ def execute(args: argparse.Namespace) -> dict:
         if args.command == "replay-validation":
             return replay_validation(store, args.artifact_id)
         if args.command == "correlate":
-            config = parse_correlation_config(load_config(args.config))
-            return {"artifact_id": correlate(store, args.artifact_id, config)}
+            correlation_config = parse_correlation_config(load_config(args.config))
+            return {
+                "artifact_id": correlate(store, args.artifact_id, correlation_config)
+            }
         if args.command == "correlation-preview":
             return correlation_preview(
                 store,
@@ -301,19 +319,19 @@ def execute(args: argparse.Namespace) -> dict:
                 raise ValueError("event limit must be between 1 and 1000")
             with store.read_snapshot():
                 store.verify(args.artifact_id)
-                with closing(store.iterate(args.artifact_id)) as stream:
-                    records = list(islice(stream, args.limit + 1))
+                with closing(_read_records(store, args.artifact_id)) as stream:
+                    event_records = list(islice(stream, args.limit + 1))
             return {
                 "events": [
                     {"line": line, "value": value}
-                    for line, value in records[: args.limit]
+                    for line, value in event_records[: args.limit]
                 ],
-                "truncated": len(records) > args.limit,
+                "truncated": len(event_records) > args.limit,
             }
         if args.command == "profile":
             with store.read_snapshot():
                 store.verify(args.artifact_id, "raw")
-                with closing(store.iterate(args.artifact_id, "raw")) as stream:
+                with closing(_read_records(store, args.artifact_id, "raw")) as stream:
                     events = (value for _, value in stream)
                     return profile_events(events, timestamp_field=args.timestamp_field)
     raise ValueError("a command is required")
