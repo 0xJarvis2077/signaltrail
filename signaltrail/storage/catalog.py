@@ -10,7 +10,7 @@ from typing import Any, Iterable, Iterator
 
 from signaltrail.storage.encoding import hash_row, json_bytes, start_hash
 from signaltrail.storage.errors import ArtifactCorrupt, ArtifactNotFound, InvalidArtifact
-from signaltrail.storage.schema import initialize
+from signaltrail.storage.schema import initialize, require_initialized
 
 _ID = re.compile(r"[0-9a-f]{64}\Z")
 _KIND = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
@@ -46,16 +46,29 @@ class Storage:
     Writes stream through a temporary SQLite table under a single transaction.
     The content-derived ID is published only after the input has been consumed.
     Instances should be closed (or used as context managers) after use.
+    With ``create=False``, the path must already be an initialized catalog;
+    the resulting connection remains writable.
     """
 
-    def __init__(self, path: str | Path, limits: Limits | None = None):
+    def __init__(
+        self, path: str | Path, limits: Limits | None = None, *, create: bool = True
+    ):
         self.path = Path(path)
         self.limits = limits or Limits()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(self.path, isolation_level=None, timeout=30)
+        if create:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._connection = sqlite3.connect(self.path, isolation_level=None, timeout=30)
+        else:
+            uri = self.path.absolute().as_uri() + "?mode=rw"
+            self._connection = sqlite3.connect(
+                uri, uri=True, isolation_level=None, timeout=30
+            )
         try:
             self._connection.execute("PRAGMA foreign_keys=ON")
-            initialize(self._connection)
+            if create:
+                initialize(self._connection)
+            else:
+                require_initialized(self._connection)
         except BaseException:
             self._connection.close()
             raise
