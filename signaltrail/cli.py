@@ -6,7 +6,6 @@ import sqlite3
 import sys
 from collections.abc import Generator, Sequence
 from contextlib import closing
-from dataclasses import asdict
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -39,7 +38,19 @@ from signaltrail.quality.compare import compare_quality
 from signaltrail.quality.config import parse_quality_config
 from signaltrail.quality.report import quality_preview, quality_report
 from signaltrail.quality.service import replay_validation, validate
-from signaltrail.storage import Storage, StorageError
+from signaltrail.storage import Artifact, Storage, StorageError
+
+
+def _artifact_data(artifact: Artifact) -> dict[str, Any]:
+    """Expose catalog fields without recursively copying the metadata tree."""
+    return {
+        "id": artifact.id,
+        "kind": artifact.kind,
+        "parent_id": artifact.parent_id,
+        "metadata": artifact.metadata,
+        "record_count": artifact.record_count,
+        "byte_count": artifact.byte_count,
+    }
 
 
 def _read_records(
@@ -370,12 +381,12 @@ def execute(args: argparse.Namespace) -> dict:
         if args.command == "list":
             return {
                 "artifacts": [
-                    asdict(item)
+                    _artifact_data(item)
                     for item in store.list_artifacts(args.limit, args.offset)
                 ]
             }
         if args.command == "inspect":
-            return asdict(store.get(args.artifact_id))
+            return _artifact_data(store.get(args.artifact_id))
         if args.command == "verify":
             store.verify(args.artifact_id)
             return {"artifact_id": args.artifact_id, "valid": True}
@@ -413,6 +424,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         result = execute(args)
+        output = json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False)
+    except RecursionError:
+        print(
+            json.dumps({"error": "result exceeds supported nesting depth"}),
+            file=sys.stderr,
+        )
+        return 1
     except (
         IngestError,
         StorageError,
@@ -423,7 +441,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
-    print(json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
+    print(output)
     if (
         args.command
         in (
