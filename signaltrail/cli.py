@@ -8,7 +8,7 @@ from collections.abc import Generator, Sequence
 from contextlib import closing
 from itertools import islice
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from signaltrail import __version__
 from signaltrail.alerts.compare import compare_alerts
@@ -39,6 +39,26 @@ from signaltrail.quality.config import parse_quality_config
 from signaltrail.quality.report import quality_preview, quality_report
 from signaltrail.quality.service import replay_validation, validate
 from signaltrail.storage import Artifact, Storage, StorageError
+
+
+def _json_for_stream(
+    value: Any, stream: TextIO, *, sort_keys: bool = False, allow_nan: bool = True
+) -> str:
+    """Prepare complete JSON that the particular text stream can encode."""
+    result = json.dumps(
+        value, ensure_ascii=False, sort_keys=sort_keys, allow_nan=allow_nan
+    )
+    encoding = getattr(stream, "encoding", None)
+    if encoding:
+        try:
+            result.encode(encoding)
+        except (UnicodeEncodeError, LookupError):
+            pass
+        else:
+            return result
+    return json.dumps(
+        value, ensure_ascii=True, sort_keys=sort_keys, allow_nan=allow_nan
+    )
 
 
 def _artifact_data(artifact: Artifact) -> dict[str, Any]:
@@ -424,10 +444,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         result = execute(args)
-        output = json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        output = _json_for_stream(result, sys.stdout, sort_keys=True, allow_nan=False)
     except RecursionError:
         print(
-            json.dumps({"error": "result exceeds supported nesting depth"}),
+            _json_for_stream(
+                {"error": "result exceeds supported nesting depth"}, sys.stderr
+            ),
             file=sys.stderr,
         )
         return 1
@@ -439,7 +461,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         OSError,
         sqlite3.Error,
     ) as exc:
-        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        print(_json_for_stream({"error": str(exc)}, sys.stderr), file=sys.stderr)
         return 1
     print(output)
     if (
