@@ -17,6 +17,7 @@ from signaltrail.alerts.config import parse_alert_config
 from signaltrail.alerts.report import alert_preview, alert_report
 from signaltrail.alerts.service import evaluate_alerts, replay_alerts
 from signaltrail.bundle_compare.service import compare_bundles, verify_comparison
+from signaltrail.bundle_compare.series import compare_series
 from signaltrail.configio import load_config
 from signaltrail.correlation.compare import compare_correlation
 from signaltrail.correlation.config import parse_correlation_config
@@ -203,6 +204,13 @@ def build_parser() -> argparse.ArgumentParser:
     replay_comparison.add_argument("receipt")
     replay_comparison.add_argument("--left-sha256")
     replay_comparison.add_argument("--right-sha256")
+    series = commands.add_parser(
+        "compare-series", help="compare an ordered series of verified bundles"
+    )
+    series.add_argument("bundles", nargs="+")
+    series.add_argument(
+        "--sha256", action="append", help="one expected digest per input, in order"
+    )
     return parser
 
 
@@ -216,6 +224,8 @@ def execute(args: argparse.Namespace) -> dict:
             left_sha256=args.left_sha256,
             right_sha256=args.right_sha256,
         )
+    if args.command == "compare-series":
+        return compare_series([Path(path) for path in args.bundles], args.sha256)
     if args.command == "verify-comparison":
         return verify_comparison(
             Path(args.left),

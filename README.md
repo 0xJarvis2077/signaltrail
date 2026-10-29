@@ -97,11 +97,17 @@ python3 -S -m signaltrail verify-comparison BEFORE.zip AFTER.zip comparison.json
 
 The comparison checks both complete bundles, summarizes each processing stage
 and reports right-minus-left count differences. It records recipe fingerprints
-and reports whether recipes match through each stage. The caller chooses the
+and reports whether recipes match through each stage, as well as whether each
+quality or alert rule's definition changed. The caller chooses the
 left/right order; matching recipes do not establish matching populations, time
 periods or cause. No source event or entity values are included in the result,
 but rule IDs and category labels may be sensitive. The receipt is rechecked by
 recomputing the comparison from both bundles, not authenticated as a signature.
+Rule fingerprints can also reveal low-entropy settings through guessing and
+should be treated as sensitive. For up to 16 investigations, use
+`compare-series` with the bundle paths in caller-supplied order; each adjacent
+pair is compared. Supply one `--sha256 HASH` per bundle, in order, to pin all
+inputs.
 
 The bundle contains the original event records and processing configurations in
 plaintext. The summary omits event and entity values, but configuration values

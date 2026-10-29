@@ -113,6 +113,41 @@ class BundleCompareCliTests(unittest.TestCase):
         self.run_ok("export-bundle", alerts, str(bundle))
         return bundle
 
+    def test_compare_series_requires_a_digest_for_each_bundle(self):
+        left_sha = hashlib.sha256(self.left.read_bytes()).hexdigest()
+        right_sha = hashlib.sha256(self.right.read_bytes()).hexdigest()
+        receiver_db = self.root / "series-no-workspace.sqlite3"
+        data = self.run_ok(
+            "compare-series",
+            str(self.left),
+            str(self.right),
+            str(self.left),
+            "--sha256",
+            left_sha,
+            "--sha256",
+            right_sha,
+            "--sha256",
+            left_sha,
+            db=receiver_db,
+        )
+        self.assertEqual(len(data["bundles"]), 3)
+        self.assertEqual(len(data["comparisons"]), 2)
+        self.assertEqual(data["comparisons"][0]["deltas"]["alerted"]["alert_count"], 1)
+        self.assertEqual(data["comparisons"][1]["deltas"]["alerted"]["alert_count"], -1)
+        self.assertNotIn("private-host", json.dumps(data))
+        self.assertFalse(receiver_db.exists())
+        partial = self.invoke(
+            "compare-series",
+            str(self.left),
+            str(self.right),
+            "--sha256",
+            left_sha,
+            db=receiver_db,
+        )
+        self.assertNotEqual(partial.returncode, 0)
+        self.assertEqual(partial.stdout, "")
+        self.assertFalse(receiver_db.exists())
+
     def test_compare_and_verify_receipt_without_workspace(self):
         left_sha = hashlib.sha256(self.left.read_bytes()).hexdigest()
         right_sha = hashlib.sha256(self.right.read_bytes()).hexdigest()
