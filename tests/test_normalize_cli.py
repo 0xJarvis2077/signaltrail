@@ -1,11 +1,13 @@
 """Stage-two contract: normalize events from an imported artifact."""
 
+import errno
 import json
-from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 
 class NormalizeCliTests(unittest.TestCase):
@@ -82,6 +84,45 @@ class NormalizeCliTests(unittest.TestCase):
         self.assertIn("timestamp", result.stderr)
         listing = self.invoke("list")
         self.assertEqual(len(json.loads(listing.stdout)["artifacts"]), 1)
+
+    @unittest.skipUnless(
+        hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+        "requires FIFO and nonblocking file-open support",
+    )
+    def test_fifo_config_without_writer_fails_promptly_without_publication(self):
+        fifo = self.root / "mapping.fifo"
+        try:
+            os.mkfifo(fifo)
+        except OSError as exc:
+            if exc.errno in (errno.ENOSYS, errno.EOPNOTSUPP, errno.EPERM, errno.EACCES):
+                self.skipTest(f"FIFO unavailable in test directory: {exc}")
+            raise
+        before = self.invoke("list")
+        self.assertEqual(before.returncode, 0, before.stderr)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                "-m",
+                "signaltrail",
+                "--db",
+                str(self.db),
+                "normalize",
+                self.raw_id,
+                "--config",
+                str(fifo),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("regular file", json.loads(result.stderr)["error"])
+        after = self.invoke("list")
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertEqual(json.loads(after.stdout), json.loads(before.stdout))
 
 
 if __name__ == "__main__":
