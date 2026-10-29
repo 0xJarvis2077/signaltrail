@@ -1,4 +1,8 @@
 import hashlib
+import json
+import math
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +15,8 @@ from signaltrail.ingest import (
     open_source,
     parse_source,
 )
+from signaltrail.ingest.source_verify import verify_source
+from signaltrail.storage import Storage
 
 
 class JsonlTests(unittest.TestCase):
@@ -45,6 +51,56 @@ class JsonlTests(unittest.TestCase):
         for data in inputs:
             with self.subTest(data=data), self.assertRaises(InputFormatError):
                 self.read(data)
+
+    def test_nonzero_floats_that_round_to_zero_are_rejected(self):
+        for number in ("1e-400", "-1e-400", "0.0001e-400", "2E-324"):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                InputFormatError, "line 2:.*underflow"
+            ):
+                self.read(f'{{"ok":1}}\n{{"nested":[{number}]}}\n'.encode())
+
+    def test_zero_and_representable_floats_remain_valid(self):
+        rows = self.read(
+            b'{"z":0e+9999,"negative":-0.0e-999,"tiny":3e-324,"x":1.25}\n'
+        )
+        self.assertEqual(
+            rows[0].value, {"z": 0.0, "negative": -0.0, "tiny": 5e-324, "x": 1.25}
+        )
+        self.assertEqual(math.copysign(1.0, rows[0].value["negative"]), -1.0)
+
+    def test_underflow_aborts_cli_import_without_partial_artifact(self):
+        self.source.write_bytes(b'{"x":1}\n{"x":1e-400}\n')
+        database = Path(self.temp.name) / "workspace.sqlite"
+        command = [sys.executable, "-S", "-m", "signaltrail", "--db", str(database)]
+        result = subprocess.run(
+            [*command, "ingest", str(self.source), "--format", "jsonl"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("underflow", json.loads(result.stderr)["error"])
+        listed = subprocess.run(
+            [*command, "list"], capture_output=True, text=True, check=True, timeout=10
+        )
+        self.assertEqual(json.loads(listed.stdout)["artifacts"], [])
+
+    def test_preexisting_underflowed_record_still_verifies(self):
+        source = b'{"x":1e-400}\n'
+        self.source.write_bytes(source)
+        with Storage(Path(self.temp.name) / "legacy.sqlite") as store:
+            artifact = store.store_raw(
+                [(1, {"x": 0.0})],
+                {
+                    "source_sha256": hashlib.sha256(source).hexdigest(),
+                    "source_size": len(source),
+                    "format": "jsonl",
+                },
+            )
+            self.assertEqual(store.verify(artifact).record_count, 1)
+            self.assertEqual(list(store.iterate(artifact)), [(1, {"x": 0.0})])
+            self.assertTrue(verify_source(store, artifact, self.source)["matched"])
 
     def test_limits_reject_nested_large_values(self):
         cases = [
