@@ -47,6 +47,10 @@ To pin the source bytes before importing, add `--sha256 EXPECTED_SHA256` to
 `ingest`, using a lowercase digest received independently over a trusted channel.
 The digest is checked against the copied snapshot; it does not authenticate the
 publisher or replace a digital signature.
+To check a recovered source file against a raw artifact's stored digest and
+length, run `verify-source RAW_ID SOURCE`. A match checks that stored claim;
+it does not authenticate the source or prove that the artifact's records were
+parsed from that file. The same source-size limit as ingest applies.
 Source paths must be regular files and may not be final-component symbolic
 links. Ingest requires `O_NOFOLLOW` and `O_NONBLOCK`; it fails if either is
 unavailable.

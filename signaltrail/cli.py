@@ -29,6 +29,7 @@ from signaltrail.correlation.service import correlate, replay_correlation
 from signaltrail.delivery.bundle import export_bundle
 from signaltrail.delivery.verify import verify_bundle
 from signaltrail.ingest import IngestError, ParseLimits, open_source, parse_source
+from signaltrail.ingest.source_verify import verify_source
 from signaltrail.normalize.compare import compare
 from signaltrail.normalize.config import parse_config
 from signaltrail.normalize.preview import preview
@@ -102,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--format", choices=("jsonl", "csv", "logfmt", "syslog"), required=True
     )
     ingest.add_argument("--sha256", help="expected external source SHA-256 digest")
+    source_verifier = commands.add_parser(
+        "verify-source", help="compare a source file with a raw artifact's digest"
+    )
+    source_verifier.add_argument("artifact_id")
+    source_verifier.add_argument("source")
     for name in ("inspect", "verify", "events", "profile"):
         command = commands.add_parser(name)
         command.add_argument("artifact_id")
@@ -292,6 +298,8 @@ def execute(args: argparse.Namespace) -> dict:
             right_sha256=args.right_sha256,
         )
     with Storage(args.db, create=args.command == "ingest") as store:
+        if args.command == "verify-source":
+            return verify_source(store, args.artifact_id, args.source)
         if args.command == "ingest":
             limits = ParseLimits()
             with open_source(
