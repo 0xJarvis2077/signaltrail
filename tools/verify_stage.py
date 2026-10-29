@@ -58,6 +58,8 @@ if not names:
 result = unittest.TextTestRunner(verbosity=2).run(suite)
 meta = {"count": result.testsRun, "skipped": len(result.skipped),
         "failures": len(result.failures), "errors": len(result.errors),
+        "expected_failures": len(result.expectedFailures),
+        "unexpected_successes": len(result.unexpectedSuccesses),
         "ids_sha256": hashlib.sha256(json.dumps(names).encode("utf-8")).hexdigest()}
 with open(sys.argv[2], "x", encoding="utf-8") as output:
     json.dump(meta, output, sort_keys=True)
@@ -238,6 +240,10 @@ def verify_stage(repo: Path, start: str, end: str, test_path: str, *, timeout: i
         error = "the collected test cases differ between revisions"
     elif before_meta["count"] == before_meta["skipped"] or after_meta["count"] == after_meta["skipped"]:
         error = "at least one test must run at each revision"
+    elif before_meta["errors"] or not before_meta["failures"] or before_meta["unexpected_successes"]:
+        error = "the start must have an assertion failure and no errors or unexpected successes"
+    elif after_meta["skipped"] or after_meta["expected_failures"]:
+        error = "the end tests must pass without skips or expected failures"
     elif before_result["exit_code"] == 0 or after_result["exit_code"] != 0:
         error = "the start test must fail and the end test must pass"
     return {

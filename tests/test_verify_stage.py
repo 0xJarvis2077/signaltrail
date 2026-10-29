@@ -100,6 +100,58 @@ class VerifyStageTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(result["start_result"]["exit_code"], 0)
 
+    def test_start_error_does_not_count_as_an_assertion_failure(self):
+        self.write("tests/test_gate.py", """import unittest
+import feature
+class Gate(unittest.TestCase):
+    def test_assertion(self):
+        self.assertTrue(feature.enabled())
+    def test_error(self):
+        if not feature.enabled():
+            raise RuntimeError('broken setup')
+        self.assertTrue(True)
+""")
+        end = self.commit("error before and pass after")
+        result = verify_stage(self.repo, self.start, end, "tests/test_gate.py")
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["start_result"]["test_result"]["failures"], 1)
+        self.assertEqual(result["start_result"]["test_result"]["errors"], 1)
+        self.assertEqual(result["end_result"]["exit_code"], 0)
+        self.assertIn("assertion failure and no errors", result["error"])
+
+    def test_end_cannot_skip_the_previously_failing_test(self):
+        self.write("tests/test_gate.py", """import unittest
+import feature
+class Gate(unittest.TestCase):
+    def test_behavior(self):
+        if feature.enabled():
+            self.skipTest('not implemented')
+        self.assertTrue(False)
+    def test_other(self):
+        self.assertTrue(True)
+""")
+        end = self.commit("skip the failing test")
+        result = verify_stage(self.repo, self.start, end, "tests/test_gate.py")
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["start_result"]["test_result"]["failures"], 1)
+        self.assertEqual(result["end_result"]["test_result"]["skipped"], 1)
+        self.assertIn("without skips", result["error"])
+
+    def test_end_expected_failure_is_not_a_passing_test(self):
+        self.write("tests/test_gate.py", """import unittest
+import feature
+class Gate(unittest.TestCase):
+    @unittest.expectedFailure if feature.enabled() else (lambda fn: fn)
+    def test_behavior(self):
+        self.assertTrue(False)
+""")
+        end = self.commit("mark the failing test expected")
+        result = verify_stage(self.repo, self.start, end, "tests/test_gate.py")
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["start_result"]["test_result"]["failures"], 1)
+        self.assertEqual(result["end_result"]["test_result"]["expected_failures"], 1)
+        self.assertIn("expected failures", result["error"])
+
     def test_empty_or_unloadable_test_suite_is_rejected(self):
         for source in ("x = 1\n", "import missing_module\n"):
             self.write("tests/test_gate.py", source)
