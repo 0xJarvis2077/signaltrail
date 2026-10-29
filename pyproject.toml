@@ -6,4 +6,4 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-signaltrail = "signaltrail.cli:main"
+signaltrail = "signaltrail.cli:entrypoint"

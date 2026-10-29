@@ -1,10 +1,10 @@
 """Build an offline executable containing only the application package."""
 
 import argparse
-from pathlib import Path
 import shutil
 import tempfile
 import zipapp
+from pathlib import Path
 
 
 def build(output: Path) -> Path:
@@ -19,10 +19,12 @@ def build(output: Path) -> Path:
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
         (staging / "__main__.py").write_text(
-            "from signaltrail.cli import main\nraise SystemExit(main())\n",
+            "from signaltrail.cli import entrypoint\nraise SystemExit(entrypoint())\n",
             encoding="utf-8",
         )
-        zipapp.create_archive(staging, target=destination, interpreter="/usr/bin/env python3")
+        zipapp.create_archive(
+            staging, target=destination, interpreter="/usr/bin/env python3"
+        )
     return destination
 
 
