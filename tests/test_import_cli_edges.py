@@ -76,6 +76,37 @@ class ImportCliEdgesTests(unittest.TestCase):
         self.assertEqual(report["timestamp"]["max_utc"], "2026-01-01T02:00:00.000000Z")
         self.assertNotIn("first", json.dumps(report))
 
+    def test_profile_rejects_invalid_offset_minutes_without_publishing(self) -> None:
+        source = self.root / "timestamps.jsonl"
+        timestamps = (
+            "2026-01-01T00:00:00+00:60",
+            "2026-01-01T00:00:00-00:60",
+            "2026-01-01T00:00:00+01:99",
+            "2026-01-01T00:00:00-01:99",
+            "2026-01-01T01:30:00+01:30",
+            "2026-01-01T01:30:00-01:30",
+        )
+        source.write_text(
+            "".join(json.dumps({"when": value}) + "\n" for value in timestamps),
+            encoding="utf-8",
+        )
+        artifact = self.ingest(source)
+        report = self.success("profile", artifact, "--timestamp-field", "/when")
+        self.assertEqual(report["event_count"], len(timestamps))
+        self.assertEqual(
+            report["timestamp"],
+            {
+                "path": "/when",
+                "valid": 2,
+                "invalid": 4,
+                "min_utc": "2026-01-01T00:00:00.000000Z",
+                "max_utc": "2026-01-01T03:00:00.000000Z",
+            },
+        )
+        self.assertEqual(
+            [item["id"] for item in self.success("list")["artifacts"]], [artifact]
+        )
+
     def test_listing_pages_are_stable_and_do_not_repeat(self) -> None:
         ids = []
         for value in ("alpha", "beta", "gamma"):
