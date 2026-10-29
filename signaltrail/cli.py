@@ -95,6 +95,36 @@ def _artifact_data(artifact: Artifact) -> dict[str, Any]:
     }
 
 
+def _check_workspace_file_path(path: str | Path, database: str | Path) -> None:
+    """Reject ordinary aliases of the workspace and its SQLite sidecars."""
+    database_path = Path(database)
+    if str(database_path) == ":memory:":
+        return
+    file_path = Path(path).absolute()
+    database_path = database_path.absolute()
+    try:
+        resolved_file = file_path.resolve()
+        resolved_database = database_path.resolve()
+        for base in (database_path, resolved_database):
+            for suffix in ("", "-journal", "-wal", "-shm"):
+                target = Path(f"{base}{suffix}")
+                if file_path == target or resolved_file == target.resolve():
+                    raise ValueError(
+                        "file path must not be the workspace database or its SQLite sidecars"
+                    )
+                try:
+                    if file_path.samefile(target):
+                        raise ValueError(
+                            "file path must not be the workspace database or its SQLite sidecars"
+                        )
+                except FileNotFoundError:
+                    pass
+    except RuntimeError as exc:
+        raise ValueError(
+            "cannot determine whether file path conflicts with workspace"
+        ) from exc
+
+
 def _read_records(
     store: Storage, artifact_id: str, kind: str | None = None
 ) -> Generator[tuple[int, dict[str, Any]], None, None]:
@@ -324,7 +354,23 @@ def execute(args: argparse.Namespace) -> dict:
             left_sha256=args.left_sha256,
             right_sha256=args.right_sha256,
         )
-    with Storage(args.db, create=args.command == "ingest") as store:
+    database = args.db
+    if str(database).startswith("file:"):
+        raise ValueError("SQLite URI workspace paths are not supported")
+    if str(database) == ":memory:" and args.command != "ingest":
+        raise ValueError("cannot reopen an in-memory workspace")
+    # Path removes leading './', which can turn a literal filename into a
+    # SQLite URI or the special ':memory:' database. Keep those paths literal.
+    normalized_database = str(Path(database))
+    if normalized_database.startswith("file:") or (
+        normalized_database == ":memory:" and str(database) != ":memory:"
+    ):
+        database = Path(database).absolute()
+    for name in ("source", "config", "left", "right", "destination"):
+        path = getattr(args, name, None)
+        if path is not None:
+            _check_workspace_file_path(path, database)
+    with Storage(database, create=args.command == "ingest") as store:
         if args.command == "verify-source":
             return verify_source(store, args.artifact_id, args.source)
         if args.command == "ingest":

@@ -60,6 +60,13 @@ parsed from that file. The same source-size limit as ingest applies.
 Source paths must be regular files and may not be final-component symbolic
 links. Ingest requires `O_NOFOLLOW` and `O_NONBLOCK`; it fails if either is
 unavailable.
+Before opening a workspace, commands reject file inputs or export destinations
+that alias its database or SQLite `-journal`, `-wal` or `-shm` paths. The check
+and SQLite's open are separate operations, so do not change those paths or
+their parent directories concurrently with the command.
+CLI workspace database arguments must be filesystem paths; SQLite `file:` URI
+arguments are not supported by the CLI. `ingest` also accepts the process-local
+`:memory:` database, which cannot be reopened by a later command.
 Logfmt supports quoted values with documented escapes; syslog input is UTF-8,
 newline-delimited RFC 5424 version 1 (not binary or multiline wire frames).
 The database contains event payloads and should be protected like the original log files.

@@ -9,7 +9,7 @@ import sqlite3
 from typing import Any, Iterable, Iterator
 
 from signaltrail.storage.encoding import hash_row, json_bytes, start_hash
-from signaltrail.storage.errors import ArtifactCorrupt, ArtifactNotFound, InvalidArtifact
+from signaltrail.storage.errors import ArtifactCorrupt, ArtifactNotFound, InvalidArtifact, StorageError
 from signaltrail.storage.schema import initialize, require_initialized
 
 _ID = re.compile(r"[0-9a-f]{64}\Z")
@@ -48,12 +48,25 @@ class Storage:
     Instances should be closed (or used as context managers) after use.
     With ``create=False``, the path must already be an initialized catalog;
     the resulting connection remains writable.
+    For a literal filename such as ``:memory:`` or one beginning with
+    ``file:``, pass an absolute path if constructing a :class:`Path` first;
+    otherwise its normalization may discard the leading ``./``.
     """
 
     def __init__(
         self, path: str | Path, limits: Limits | None = None, *, create: bool = True
     ):
+        original_path = str(path)
+        if not create and original_path == ":memory:":
+            raise StorageError("cannot reopen an in-memory workspace")
         self.path = Path(path)
+        normalized_path = str(self.path)
+        if (
+            normalized_path == ":memory:" and original_path != ":memory:"
+        ) or (
+            normalized_path.startswith("file:") and not original_path.startswith("file:")
+        ):
+            self.path = self.path.absolute()
         self.limits = limits or Limits()
         if create:
             self.path.parent.mkdir(parents=True, exist_ok=True)
