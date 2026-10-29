@@ -24,6 +24,14 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 verify ARTIFACT_ID
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 normalize ARTIFACT_ID --config examples/normalize.json
 ```
 
+`events` returns at most 1000 records per call. When `truncated` is true,
+continue with `events ARTIFACT_ID --after-line LAST_LINE`, using the final
+returned event's `line` as `LAST_LINE`; use `--limit` to choose a smaller page.
+The cursor is a source line number, so gaps from multiline CSV records are
+expected. Each page fully verifies the artifact and its ancestors before reading,
+so paging large investigations incurs repeated verification work. Event pages
+contain stored values and may be sensitive.
+
 Source files are copied to a temporary snapshot before parsing. A malformed
 record or exceeded budget aborts the import without publishing a partial
 artifact. CSV and logfmt fields remain text; JSONL preserves JSON values.
