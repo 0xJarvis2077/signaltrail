@@ -195,7 +195,8 @@ class Storage:
             metadata = json.loads(row[3])
             if not isinstance(metadata, dict):
                 raise ValueError("metadata is not an object")
-        except (TypeError, ValueError) as exc:
+            json_bytes(metadata)
+        except (InvalidArtifact, TypeError, ValueError, RecursionError) as exc:
             raise ArtifactCorrupt("invalid artifact metadata") from exc
         return Artifact(row[0], row[1], row[2], metadata, row[4], row[5])
 
@@ -222,7 +223,8 @@ class Storage:
                 value = json.loads(encoded)
                 if not isinstance(value, dict):
                     raise ValueError("record is not an object")
-            except (TypeError, ValueError) as exc:
+                json_bytes(value)
+            except (InvalidArtifact, TypeError, ValueError, RecursionError) as exc:
                 raise ArtifactCorrupt("invalid stored record") from exc
             yield line, value
 
@@ -274,6 +276,6 @@ class Storage:
             if (count != artifact.record_count or size != artifact.byte_count
                     or hasher.hexdigest() != artifact.id):
                 raise ValueError("identity or counts do not match")
-        except (InvalidArtifact, ValueError, TypeError, UnicodeError) as exc:
+        except (InvalidArtifact, ValueError, TypeError, UnicodeError, RecursionError) as exc:
             raise ArtifactCorrupt(f"artifact integrity check failed: {artifact_id}") from exc
         return artifact
