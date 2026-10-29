@@ -32,6 +32,10 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 verify ARTIFACT_ID
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 normalize ARTIFACT_ID --config examples/normalize.json
 ```
 
+`inspect` reads metadata without verifying the artifact. Add `--verify` to
+check the artifact and its ancestors before returning that metadata; this scans
+the stored records and can take longer for large investigations.
+
 `events` returns at most 1000 records per call. When `truncated` is true,
 continue with `events ARTIFACT_ID --after-line LAST_LINE`, using the final
 returned event's `line` as `LAST_LINE`; use `--limit` to choose a smaller page.

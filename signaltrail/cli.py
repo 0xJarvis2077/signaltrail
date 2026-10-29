@@ -111,6 +111,12 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("inspect", "verify", "events", "profile"):
         command = commands.add_parser(name)
         command.add_argument("artifact_id")
+        if name == "inspect":
+            command.add_argument(
+                "--verify",
+                action="store_true",
+                help="verify the artifact and its ancestors before showing metadata",
+            )
         if name == "events":
             command.add_argument("--limit", type=int, default=1000)
             command.add_argument(
@@ -420,7 +426,12 @@ def execute(args: argparse.Namespace) -> dict:
                 ]
             }
         if args.command == "inspect":
-            return _artifact_data(store.get(args.artifact_id))
+            artifact = (
+                store.verify(args.artifact_id)
+                if args.verify
+                else store.get(args.artifact_id)
+            )
+            return _artifact_data(artifact)
         if args.command == "verify":
             store.verify(args.artifact_id)
             return {"artifact_id": args.artifact_id, "valid": True}
