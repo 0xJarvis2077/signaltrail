@@ -366,7 +366,8 @@ def _check_expected(expected_sha256: str | None) -> None:
 
 
 def _verify_snapshot(
-    root: Path, snapshot: Path, digest: str, size: int, expected_sha256: str | None
+    root: Path, snapshot: Path, digest: str, size: int, expected_sha256: str | None,
+    *, include_report: bool = False,
 ) -> dict[str, Any]:
     if expected_sha256 is not None and digest != expected_sha256:
         raise DeliveryError("bundle SHA-256 does not match expected value")
@@ -401,12 +402,15 @@ def _verify_snapshot(
         store.verify(manifest["root_artifact"], "alerted")
         if make_report(store, manifest["root_artifact"]) != report:
             raise DeliveryError("delivery report does not match semantic replay")
-    return {
+    result = {
         "verified": True,
         "root_artifact": manifest["root_artifact"],
         "sha256": digest,
         "bytes": size,
     }
+    if include_report:
+        result["_report_bytes"] = report
+    return result
 
 
 def verify_bundle(path: Path, expected_sha256: str | None = None) -> dict[str, Any]:
