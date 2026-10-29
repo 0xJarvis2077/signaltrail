@@ -35,6 +35,9 @@ contain stored values and may be sensitive.
 Source files are copied to a temporary snapshot before parsing. A malformed
 record or exceeded budget aborts the import without publishing a partial
 artifact. CSV and logfmt fields remain text; JSONL preserves JSON values.
+Source paths must be regular files and may not be final-component symbolic
+links. Ingest requires `O_NOFOLLOW` and `O_NONBLOCK`; it fails if either is
+unavailable.
 Logfmt supports quoted values with documented escapes; syslog input is UTF-8,
 newline-delimited RFC 5424 version 1 (not binary or multiline wire frames).
 The database contains event payloads and should be protected like the original log files.
