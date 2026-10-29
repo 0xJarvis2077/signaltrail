@@ -12,13 +12,14 @@ import zipfile
 from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from signaltrail.alerts.config import parse_alert_config
 from signaltrail.alerts.service import evaluate_alerts
 from signaltrail.correlation.config import parse_correlation_config
 from signaltrail.correlation.service import correlate
 from signaltrail.delivery.bundle import DeliveryError, export_bundle
+from signaltrail.delivery.verified import open_verified_bundle
 from signaltrail.delivery.verify import verify_bundle, verify_stream
 from signaltrail.normalize.config import parse_config
 from signaltrail.normalize.service import normalize
@@ -102,6 +103,33 @@ class DeliveryVerifyTests(unittest.TestCase):
     def members(self):
         with zipfile.ZipFile(self.bundle) as archive:
             return {name: archive.read(name) for name in archive.namelist()}
+
+    def test_file_verification_fails_closed_without_required_open_flags(self):
+        for flag in ("O_NOFOLLOW", "O_NONBLOCK"):
+            for value in (None, 0):
+                fake_os = Mock(wraps=os)
+                setattr(fake_os, flag, value)
+                with (
+                    self.subTest(flag=flag, value=value),
+                    patch("signaltrail.safeio.os", fake_os),
+                ):
+                    with self.assertRaisesRegex(
+                        DeliveryError, "requires O_NOFOLLOW and O_NONBLOCK"
+                    ):
+                        verify_bundle(self.bundle)
+                    with (
+                        self.assertRaisesRegex(
+                            DeliveryError, "requires O_NOFOLLOW and O_NONBLOCK"
+                        ),
+                        open_verified_bundle(self.bundle),
+                    ):
+                        self.fail("unsafe input was exposed")
+                    # An already-open trusted stream uses a separate API and
+                    # does not claim to securely open the original path.
+                    with self.bundle.open("rb") as stream:
+                        result = verify_stream(stream, self.exported["sha256"])
+                    self.assertTrue(result["verified"])
+                fake_os.open.assert_not_called()
 
     def make_zip(self, entries, compression=zipfile.ZIP_STORED):
         destination = self.root / "variant.zip"

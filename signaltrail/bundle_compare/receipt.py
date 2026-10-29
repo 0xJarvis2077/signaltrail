@@ -1,10 +1,10 @@
 """Bounded, unambiguous JSON receipts for independent comparison replay."""
 
 import json
-import os
 from pathlib import Path
-import stat
 from typing import Any
+
+from signaltrail.safeio import open_regular_input
 
 MAX_RECEIPT_BYTES = 2 * 1024 * 1024
 
@@ -28,16 +28,7 @@ def _invalid_float(_: str) -> None:
 
 def read_receipt(path: Path) -> dict[str, Any]:
     """Read a bounded UTF-8 JSON object from a regular, non-symlink file."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = os.open(path, flags)
-    try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise ValueError("comparison receipt must be a regular file")
-        stream = os.fdopen(descriptor, "rb")
-    except BaseException:
-        os.close(descriptor)
-        raise
-    with stream:
+    with open_regular_input(path, "comparison receipt") as stream:
         data = stream.read(MAX_RECEIPT_BYTES + 1)
     if len(data) > MAX_RECEIPT_BYTES:
         raise ValueError("comparison receipt exceeds byte limit")

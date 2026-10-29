@@ -33,6 +33,7 @@ from signaltrail.normalize.service import NormalizeError
 from signaltrail.quality.config import QualityConfigError
 from signaltrail.quality.rules import QualityError
 from signaltrail.quality.service import QualityServiceError
+from signaltrail.safeio import SafeInputError, open_regular_input
 from signaltrail.storage import Storage, StorageError
 from signaltrail.storage.schema import _SCHEMA, SCHEMA_VERSION
 
@@ -89,15 +90,10 @@ _INPUT_ERRORS = (
 
 def _snapshot(path: Path, target: Path) -> tuple[str, int]:
     """Copy and hash the bytes actually read into a private temporary directory."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    descriptor = os.open(path, flags)
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise DeliveryError("bundle must be a regular file")
-        source = os.fdopen(descriptor, "rb")
-    except BaseException:
-        os.close(descriptor)
-        raise
+        source = open_regular_input(path, "bundle")
+    except SafeInputError as exc:
+        raise DeliveryError(str(exc)) from exc
     with source:
         return _copy_stream(source, target)
 
@@ -366,8 +362,13 @@ def _check_expected(expected_sha256: str | None) -> None:
 
 
 def _verify_snapshot(
-    root: Path, snapshot: Path, digest: str, size: int, expected_sha256: str | None,
-    *, include_report: bool = False,
+    root: Path,
+    snapshot: Path,
+    digest: str,
+    size: int,
+    expected_sha256: str | None,
+    *,
+    include_report: bool = False,
 ) -> dict[str, Any]:
     if expected_sha256 is not None and digest != expected_sha256:
         raise DeliveryError("bundle SHA-256 does not match expected value")

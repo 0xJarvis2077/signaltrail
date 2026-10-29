@@ -1,12 +1,12 @@
 """Receipt decoding, type-exact comparison, and file safety."""
 
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from signaltrail.bundle_compare.receipt import read_receipt, same_receipt
 
@@ -60,6 +60,21 @@ class ReceiptTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "byte limit"):
                 same_receipt({"large": "value"}, {})
 
+    def test_missing_safety_flags_fail_before_opening_any_path(self):
+        for flag in ("O_NOFOLLOW", "O_NONBLOCK"):
+            for value in (None, 0):
+                fake_os = Mock(wraps=os)
+                setattr(fake_os, flag, value)
+                with (
+                    self.subTest(flag=flag, value=value),
+                    patch("signaltrail.safeio.os", fake_os),
+                    self.assertRaisesRegex(
+                        ValueError, "requires O_NOFOLLOW and O_NONBLOCK"
+                    ),
+                ):
+                    read_receipt(self.path)
+                fake_os.open.assert_not_called()
+
     @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "requires O_NOFOLLOW")
     def test_symbolic_link_is_rejected(self):
         self.path.write_text("{}", encoding="utf-8")
@@ -98,24 +113,22 @@ class ReceiptTests(unittest.TestCase):
             descriptors.append(descriptor)
             return descriptor
 
-        with patch(
-            "signaltrail.bundle_compare.receipt.os.open", side_effect=tracked_open
+        with (
+            patch("signaltrail.safeio.os.open", side_effect=tracked_open),
+            self.assertRaises(ValueError),
         ):
-            with self.assertRaises(ValueError):
-                read_receipt(self.path)
+            read_receipt(self.path)
         with self.assertRaises(OSError):
             os.fstat(descriptors[-1])
         with (
+            patch("signaltrail.safeio.os.open", side_effect=tracked_open),
             patch(
-                "signaltrail.bundle_compare.receipt.os.open", side_effect=tracked_open
-            ),
-            patch(
-                "signaltrail.bundle_compare.receipt.os.fstat",
+                "signaltrail.safeio.os.fstat",
                 side_effect=OSError("stat failed"),
             ),
+            self.assertRaises(OSError),
         ):
-            with self.assertRaises(OSError):
-                read_receipt(self.path)
+            read_receipt(self.path)
         with self.assertRaises(OSError):
             os.fstat(descriptors[-1])
 

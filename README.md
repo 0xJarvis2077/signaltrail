@@ -108,6 +108,10 @@ should be treated as sensitive. For up to 16 investigations, use
 `compare-series` with the bundle paths in caller-supplied order; each adjacent
 pair is compared. Supply one `--sha256 HASH` per bundle, in order, to pin all
 inputs.
+Path-based bundle verification and comparison require OS support for
+`O_NOFOLLOW` and `O_NONBLOCK`; otherwise they fail before opening the input.
+This requirement excludes typical Windows Python environments. The stream
+verification API remains available when the caller has safely opened a stream.
 
 The bundle contains the original event records and processing configurations in
 plaintext. The summary omits event and entity values, but configuration values
