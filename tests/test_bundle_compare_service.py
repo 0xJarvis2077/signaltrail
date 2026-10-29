@@ -179,6 +179,12 @@ class BundleCompareServiceTests(unittest.TestCase):
         self.assertEqual(
             (verified["left_sha256"], verified["right_sha256"]), tuple(self.hashes)
         )
+        with self.assertRaises(DeliveryError):
+            verify_comparison(self.left, self.right, receipt, right_sha256="0" * 64)
+        self.right.write_bytes(self.originals[1] + b"tampered")
+        with self.assertRaises(DeliveryError):
+            verify_comparison(self.left, self.right, receipt)
+        self.right.write_bytes(self.originals[1])
         result["left"]["metrics"]["raw"]["records"] = True
         receipt.write_text(json.dumps(result), encoding="utf-8")
         with self.assertRaises(ValueError):
@@ -201,9 +207,10 @@ class BundleCompareServiceTests(unittest.TestCase):
                 roots.append(Path(temporary.name))
             return temporary
 
-        with patch(
-            "signaltrail.delivery.verified.tempfile.TemporaryDirectory", tracked
-        ), self.assertRaises(DeliveryError):
+        with (
+            patch("signaltrail.delivery.verified.tempfile.TemporaryDirectory", tracked),
+            self.assertRaises(DeliveryError),
+        ):
             compare_bundles(
                 self.left,
                 self.right,
