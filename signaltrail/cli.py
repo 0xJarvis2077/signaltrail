@@ -16,6 +16,7 @@ from signaltrail.alerts.compare import compare_alerts
 from signaltrail.alerts.config import parse_alert_config
 from signaltrail.alerts.report import alert_preview, alert_report
 from signaltrail.alerts.service import evaluate_alerts, replay_alerts
+from signaltrail.bundle_compare.service import compare_bundles, verify_comparison
 from signaltrail.configio import load_config
 from signaltrail.correlation.compare import compare_correlation
 from signaltrail.correlation.config import parse_correlation_config
@@ -187,12 +188,42 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verifier.add_argument("bundle")
     verifier.add_argument("--sha256", help="expected external SHA-256 digest")
+    comparison = commands.add_parser(
+        "compare-bundles", help="compare two verified investigation bundles"
+    )
+    comparison.add_argument("left")
+    comparison.add_argument("right")
+    comparison.add_argument("--left-sha256")
+    comparison.add_argument("--right-sha256")
+    replay_comparison = commands.add_parser(
+        "verify-comparison", help="recompute an investigation comparison"
+    )
+    replay_comparison.add_argument("left")
+    replay_comparison.add_argument("right")
+    replay_comparison.add_argument("receipt")
+    replay_comparison.add_argument("--left-sha256")
+    replay_comparison.add_argument("--right-sha256")
     return parser
 
 
 def execute(args: argparse.Namespace) -> dict:
     if args.command == "verify-bundle":
         return verify_bundle(Path(args.bundle), args.sha256)
+    if args.command == "compare-bundles":
+        return compare_bundles(
+            Path(args.left),
+            Path(args.right),
+            left_sha256=args.left_sha256,
+            right_sha256=args.right_sha256,
+        )
+    if args.command == "verify-comparison":
+        return verify_comparison(
+            Path(args.left),
+            Path(args.right),
+            Path(args.receipt),
+            left_sha256=args.left_sha256,
+            right_sha256=args.right_sha256,
+        )
     with Storage(args.db) as store:
         if args.command == "ingest":
             limits = ParseLimits()

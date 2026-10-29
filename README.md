@@ -87,6 +87,22 @@ chain. Without an expected digest it still checks internal
 consistency, but cannot authenticate who created the bundle. A digest is not a
 digital signature.
 
+Two independently delivered investigations can be compared without either
+original workspace:
+
+```sh
+python3 -S -m signaltrail compare-bundles BEFORE.zip AFTER.zip --left-sha256 BEFORE_SHA256 --right-sha256 AFTER_SHA256 > comparison.json
+python3 -S -m signaltrail verify-comparison BEFORE.zip AFTER.zip comparison.json --left-sha256 BEFORE_SHA256 --right-sha256 AFTER_SHA256
+```
+
+The comparison checks both complete bundles, summarizes each processing stage
+and reports right-minus-left count differences. It records recipe fingerprints
+and reports whether recipes match through each stage. The caller chooses the
+left/right order; matching recipes do not establish matching populations, time
+periods or cause. No source event or entity values are included in the result,
+but rule IDs and category labels may be sensitive. The receipt is rechecked by
+recomputing the comparison from both bundles, not authenticated as a signature.
+
 The bundle contains the original event records and processing configurations in
 plaintext. The summary omits event and entity values, but configuration values
 may themselves be sensitive. Treat the ZIP and SQLite files like the original
