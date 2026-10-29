@@ -18,6 +18,7 @@ _TIMESTAMP = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}"
     r"(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})\Z"
 )
+_MISSING = object()
 
 
 def _kind(value: object) -> str:
@@ -65,6 +66,59 @@ def _utc_text(timestamp: datetime | None) -> str | None:
     return timestamp.isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
+def _timestamp_pointer_tokens(
+    pointer: str, limits: ProfileLimits
+) -> tuple[str, ...] | None:
+    """Cache reachable path segments, retaining the original pointer for reports."""
+    if pointer.count("/") > limits.max_depth:
+        return None
+    # Array indices are not part of the text budget, unlike object keys.
+    token_limit = max(limits.max_text_bytes, 20)
+    tokens = []
+    start = 1
+    while True:
+        end = pointer.find("/", start)
+        if end == -1:
+            end = len(pointer)
+        # A valid escape contracts two characters to one, so even after
+        # decoding a longer segment cannot be a key or a valid array index.
+        if end - start > 2 * token_limit:
+            return None
+        token = pointer[start:end].replace("~1", "/").replace("~0", "~")
+        if len(token) > token_limit:
+            return None
+        tokens.append(token)
+        if end == len(pointer):
+            return tuple(tokens)
+        start = end + 1
+
+
+def _resolve_timestamp(event: Mapping[str, object], tokens: tuple[str, ...]) -> object:
+    """Resolve one selected pointer without indexing array fields for profiling."""
+    value: object = event
+    for token in tokens:
+        if isinstance(value, Mapping):
+            if token not in value:
+                return _MISSING
+            value = value[token]
+        elif isinstance(value, list):
+            if (
+                not token
+                or not token.isascii()
+                or not token.isdecimal()
+                or (len(token) > 1 and token.startswith("0"))
+                or len(token) > 20
+            ):
+                return _MISSING
+            index = int(token)
+            if index >= len(value):
+                return _MISSING
+            value = value[index]
+        else:
+            return _MISSING
+    return value
+
+
 @dataclass
 class _Field:
     appearances: int = 0
@@ -79,6 +133,11 @@ class _Profiler:
     def __init__(self, limits: ProfileLimits, timestamp_field: str | None) -> None:
         self.limits = limits
         self.timestamp_field = timestamp_field
+        self.timestamp_tokens = (
+            _timestamp_pointer_tokens(timestamp_field, limits)
+            if timestamp_field is not None
+            else None
+        )
         self.fields: dict[str, _Field] = {}
         self.events = 0
         self.nodes = 0
@@ -136,8 +195,6 @@ class _Profiler:
                     raise ProfileError("profiling field budget exceeded")
                 self.fields[path] = _Field()
             self.fields[path].add(kind)
-            if path == self.timestamp_field:
-                self._observe_timestamp(value)
         if isinstance(value, Mapping):
             for key, child in value.items():
                 if not isinstance(key, str):
@@ -162,6 +219,10 @@ class _Profiler:
             raise ProfileError("profiling event budget exceeded")
         self.events += 1
         self._visit(event, "", 0, True)
+        if self.timestamp_tokens is not None:
+            timestamp = _resolve_timestamp(event, self.timestamp_tokens)
+            if timestamp is not _MISSING:
+                self._observe_timestamp(timestamp)
 
     def report(self) -> dict[str, Any]:
         result: dict[str, Any] = {
