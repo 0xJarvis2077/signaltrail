@@ -15,6 +15,8 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 list
 
 `ingest` creates a workspace when needed. Other workspace commands require an
 existing initialized database and fail if it is absent or uninitialized.
+CLI results are JSON; characters unsupported by the output stream's encoding
+are escaped so the decoded values remain unchanged.
 
 Copy an `artifact_id` from the output to inspect the source evidence, view its
 events, profile field shapes, or recheck integrity:
