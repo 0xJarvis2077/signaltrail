@@ -43,6 +43,10 @@ contain stored values and may be sensitive.
 Source files are copied to a temporary snapshot before parsing. A malformed
 record or exceeded budget aborts the import without publishing a partial
 artifact. CSV and logfmt fields remain text; JSONL preserves JSON values.
+To pin the source bytes before importing, add `--sha256 EXPECTED_SHA256` to
+`ingest`, using a lowercase digest received independently over a trusted channel.
+The digest is checked against the copied snapshot; it does not authenticate the
+publisher or replace a digital signature.
 Source paths must be regular files and may not be final-component symbolic
 links. Ingest requires `O_NOFOLLOW` and `O_NONBLOCK`; it fails if either is
 unavailable.
