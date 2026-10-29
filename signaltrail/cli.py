@@ -101,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument(
         "--format", choices=("jsonl", "csv", "logfmt", "syslog"), required=True
     )
+    ingest.add_argument("--sha256", help="expected external source SHA-256 digest")
     for name in ("inspect", "verify", "events", "profile"):
         command = commands.add_parser(name)
         command.add_argument("artifact_id")
@@ -293,7 +294,9 @@ def execute(args: argparse.Namespace) -> dict:
     with Storage(args.db, create=args.command == "ingest") as store:
         if args.command == "ingest":
             limits = ParseLimits()
-            with open_source(args.source, limits) as snapshot:
+            with open_source(
+                args.source, limits, expected_sha256=args.sha256
+            ) as snapshot:
                 source_records = parse_source(snapshot, args.format, limits)
                 metadata = {
                     "source_sha256": snapshot.sha256,
