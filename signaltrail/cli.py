@@ -16,12 +16,12 @@ from signaltrail.alerts.compare import compare_alerts
 from signaltrail.alerts.config import parse_alert_config
 from signaltrail.alerts.report import alert_preview, alert_report
 from signaltrail.alerts.service import evaluate_alerts, replay_alerts
+from signaltrail.bundle_compare.series import compare_series
 from signaltrail.bundle_compare.service import (
     compare_bundles,
     verify_comparison,
     verify_series,
 )
-from signaltrail.bundle_compare.series import compare_series
 from signaltrail.configio import load_config
 from signaltrail.correlation.compare import compare_correlation
 from signaltrail.correlation.config import parse_correlation_config
@@ -75,6 +75,12 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("artifact_id")
         if name == "events":
             command.add_argument("--limit", type=int, default=1000)
+            command.add_argument(
+                "--after-line",
+                type=int,
+                default=0,
+                help="return records after this source line (default: 0)",
+            )
         if name == "profile":
             command.add_argument(
                 "--timestamp-field", help="JSON Pointer of timestamp field"
@@ -376,10 +382,13 @@ def execute(args: argparse.Namespace) -> dict:
         if args.command == "events":
             if args.limit < 1 or args.limit > 1000:
                 raise ValueError("event limit must be between 1 and 1000")
+            if args.after_line < 0 or args.after_line > 2**63 - 1:
+                raise ValueError("after-line must be between 0 and 9223372036854775807")
             with store.read_snapshot():
                 store.verify(args.artifact_id)
                 with closing(_read_records(store, args.artifact_id)) as stream:
-                    event_records = list(islice(stream, args.limit + 1))
+                    remaining = (item for item in stream if item[0] > args.after_line)
+                    event_records = list(islice(remaining, args.limit + 1))
             return {
                 "events": [
                     {"line": line, "value": value}
