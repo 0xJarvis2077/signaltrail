@@ -202,6 +202,16 @@ class Storage:
         ).fetchone()
         if row is None:
             raise ArtifactNotFound(f"artifact not found: {artifact_id}")
+        kind, parent_id, record_count, byte_count = row[1], row[2], row[4], row[5]
+        if (
+            not isinstance(kind, str)
+            or (parent_id is not None and not isinstance(parent_id, str))
+            or type(record_count) is not int
+            or record_count < 0
+            or type(byte_count) is not int
+            or byte_count < 0
+        ):
+            raise ArtifactCorrupt("invalid artifact header")
         if expected_kind is not None and row[1] != expected_kind:
             raise InvalidArtifact(f"expected {expected_kind} artifact, got {row[1]}")
         try:
