@@ -48,7 +48,9 @@ contain stored values and may be sensitive.
 
 Source files are copied to a temporary snapshot before parsing. A malformed
 record or exceeded budget aborts the import without publishing a partial
-artifact. CSV and logfmt fields remain text; JSONL preserves JSON values.
+artifact. CSV and logfmt fields remain text; JSONL numbers with fractions or
+exponents use Python binary floating-point and may be rounded. A nonzero JSONL
+number that rounds to zero, or a number that overflows, is rejected on import.
 To pin the source bytes before importing, add `--sha256 EXPECTED_SHA256` to
 `ingest`, using a lowercase digest received independently over a trusted channel.
 The digest is checked against the copied snapshot; it does not authenticate the
