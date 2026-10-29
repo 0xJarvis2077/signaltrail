@@ -2,12 +2,12 @@
 
 import hashlib
 import os
-import stat
 import tempfile
 from pathlib import Path
 
 from signaltrail.ingest.contracts import ParseLimits, SourceSnapshot
 from signaltrail.ingest.errors import IngestError, InputLimitError
+from signaltrail.safeio import SafeInputError, open_regular_input
 
 
 def open_source(path: str | Path, limits: ParseLimits) -> SourceSnapshot:
@@ -17,28 +17,25 @@ def open_source(path: str | Path, limits: ParseLimits) -> SourceSnapshot:
     if the input must be pinned to a particular upstream version.
     """
     source = Path(path)
-    # Opening a FIFO without O_NONBLOCK could hang before we can reject it.
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        descriptor = os.open(source, flags)
+        stream = open_regular_input(source, "source")
+    except SafeInputError as exc:
+        raise IngestError(str(exc)) from exc
     except OSError as exc:
         raise IngestError(f"cannot open source: {source.name}") from exc
+    staging_name: str | None = None
     try:
-        regular = stat.S_ISREG(os.fstat(descriptor).st_mode)
-    except BaseException:
-        os.close(descriptor)
-        raise
-    if not regular:
-        os.close(descriptor)
-        raise IngestError("source must be a regular file")
-    staging: Path | None = None
-    try:
-        with os.fdopen(descriptor, "rb") as stream:
-            output_fd, name = tempfile.mkstemp(prefix="signaltrail-source-")
-            staging = Path(name)
-            digest = hashlib.sha256()
-            size = 0
-            with os.fdopen(output_fd, "wb") as output:
+        with stream:
+            output_fd, staging_name = tempfile.mkstemp(prefix="signaltrail-source-")
+            try:
+                output = os.fdopen(output_fd, "wb")
+            except BaseException:
+                os.close(output_fd)
+                raise
+            with output:
+                staging = Path(staging_name)
+                digest = hashlib.sha256()
+                size = 0
                 while block := stream.read(
                     min(65536, limits.max_source_bytes - size + 1)
                 ):
@@ -49,6 +46,9 @@ def open_source(path: str | Path, limits: ParseLimits) -> SourceSnapshot:
                     output.write(block)
             return SourceSnapshot(staging, digest.hexdigest(), size)
     except BaseException:
-        if staging is not None:
-            staging.unlink(missing_ok=True)
+        if staging_name is not None:
+            try:
+                os.unlink(staging_name)
+            except FileNotFoundError:
+                pass
         raise
