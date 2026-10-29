@@ -135,7 +135,9 @@ violations fail explicitly rather than silently truncating the investigation.
 
 The [architecture](docs/architecture.md) describes the investigation chain;
 the [milestones](docs/milestones.md) record historical boundaries and their
-verification, while the [roadmap](docs/roadmap.md) records future work.
+verification, the [bundle comparison iteration](docs/iteration-bundle-comparison.md)
+records its independent acceptance evidence, and the [roadmap](docs/roadmap.md)
+records future work.
 
 ## Project map
 
