@@ -17,6 +17,8 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 list
 existing initialized database and fail if it is absent or uninitialized.
 CLI results are JSON; characters unsupported by the output stream's encoding
 are escaped so the decoded values remain unchanged.
+If a pipeline consumer closes standard output early, the CLI exits nonzero
+without printing a broken-pipe traceback.
 Use `list --kind raw` (or another artifact kind) to filter before applying
 `--limit` and `--offset`; results remain ordered by artifact ID. Each call reads
 one snapshot; separate pages may shift if artifacts are added between calls.

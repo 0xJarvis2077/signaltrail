@@ -1,5 +1,5 @@
 """Run SignalTrail as a module."""
 
-from signaltrail.cli import main
+from signaltrail.cli import entrypoint
 
-raise SystemExit(main())
+raise SystemExit(entrypoint())

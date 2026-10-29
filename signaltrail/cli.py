@@ -8,7 +8,7 @@ from collections.abc import Generator, Sequence
 from contextlib import closing
 from itertools import islice
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Protocol, TextIO
 
 from signaltrail import __version__
 from signaltrail.alerts.compare import compare_alerts
@@ -40,6 +40,27 @@ from signaltrail.quality.config import parse_quality_config
 from signaltrail.quality.report import quality_preview, quality_report
 from signaltrail.quality.service import replay_validation, validate
 from signaltrail.storage import Artifact, Storage, StorageError
+
+
+class _SupportsWrite(Protocol):
+    def write(self, value: str, /) -> object: ...
+
+
+class _StdoutPipeClosed(Exception):
+    """A write or flush to the CLI's stdout hit a broken pipe."""
+
+
+class _ArgumentParser(argparse.ArgumentParser):
+    def _print_message(self, message: str, file: _SupportsWrite | None = None) -> None:
+        # argparse normally suppresses OSError, including an unbuffered stdout
+        # EPIPE. Let stdout failures propagate while keeping stderr behavior.
+        if message and file is not None and file is sys.stdout:
+            try:
+                file.write(message)
+            except BrokenPipeError as exc:
+                raise _StdoutPipeClosed from exc
+        else:
+            super()._print_message(message, file)
 
 
 def _json_for_stream(
@@ -88,7 +109,7 @@ def _read_records(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         prog="signaltrail",
         description="Investigate event logs in an offline workspace.",
     )
@@ -461,7 +482,7 @@ def execute(args: argparse.Namespace) -> dict:
     raise ValueError("a command is required")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
@@ -488,7 +509,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     ) as exc:
         print(_json_for_stream({"error": str(exc)}, sys.stderr), file=sys.stderr)
         return 1
-    print(output)
+    try:
+        print(output)
+    except BrokenPipeError as exc:
+        raise _StdoutPipeClosed from exc
     if (
         args.command
         in (
@@ -501,3 +525,41 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         return 1
     return 0
+
+
+def _flush_stdout() -> None:
+    try:
+        sys.stdout.flush()
+    except BrokenPipeError as exc:
+        raise _StdoutPipeClosed from exc
+
+
+def _run_and_flush(argv: Sequence[str] | None) -> int:
+    try:
+        result = _main(argv)
+    except SystemExit:
+        # argparse help/version exit during parsing, before _main returns.
+        _flush_stdout()
+        raise
+    _flush_stdout()
+    return result
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run in process without closing or replacing the caller's stdout."""
+    try:
+        return _run_and_flush(argv)
+    except _StdoutPipeClosed:
+        return 1
+
+
+def entrypoint() -> int:
+    """Run as a process, closing broken stdout to prevent a second flush."""
+    try:
+        return _run_and_flush(None)
+    except _StdoutPipeClosed:
+        try:
+            sys.stdout.close()
+        except BrokenPipeError:
+            pass
+        return 1
