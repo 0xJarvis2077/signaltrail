@@ -42,6 +42,8 @@ Logfmt supports quoted values with documented escapes; syslog input is UTF-8,
 newline-delimited RFC 5424 version 1 (not binary or multiline wire frames).
 The database contains event payloads and should be protected like the original log files.
 Profiles expose field names and, when explicitly requested, time ranges.
+The timestamp JSON Pointer may address an array element; the field inventory
+still does not expand array contents.
 Normalization creates a new artifact linked to the raw artifact. Its recipe
 specifies JSON Pointers, a severity map and an error policy. Timestamps must
 include an explicit offset and are converted to UTC; source lines are retained.

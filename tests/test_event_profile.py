@@ -1,6 +1,7 @@
 """Behavioral tests for bounded, value-free event summaries."""
 
 import json
+import tracemalloc
 import unittest
 from datetime import UTC, datetime
 
@@ -116,6 +117,169 @@ class ProfileTests(unittest.TestCase):
                     self.assertEqual(timestamp["invalid"], 0)
                     self.assertEqual(timestamp["min_utc"], expected)
                     self.assertEqual(timestamp["max_utc"], expected)
+
+    def test_timestamp_pointer_crosses_arrays_and_escaped_object_keys(self) -> None:
+        path = "/a~1b/rows/0/~0at/0"
+        events = [
+            {"a/b": {"rows": [{"~at": ["2026-01-01T10:00:00+09:00"]}]}},
+            {"a/b": {"rows": [{"~at": ["2026-01-01T02:00:00Z"]}]}},
+            {"a/b": {"rows": [{"~at": ["secret invalid timestamp"]}]}},
+            {"a/b": {"rows": [{"~at": [42]}]}},
+            {"a/b": {"rows": [{"~at": [None]}]}},
+            {"a/b": {"rows": [{"~at": []}]}},
+            {"a/b": {"rows": []}},
+            {},
+        ]
+        report = profile_events(events, timestamp_field=path)
+        self.assertEqual(
+            report["timestamp"],
+            {
+                "path": path,
+                "valid": 2,
+                "invalid": 2,
+                "min_utc": "2026-01-01T01:00:00.000000Z",
+                "max_utc": "2026-01-01T02:00:00.000000Z",
+            },
+        )
+        self.assertEqual(
+            [field["path"] for field in report["fields"]], ["/a~1b", "/a~1b/rows"]
+        )
+        self.assertNotIn("secret invalid timestamp", json.dumps(report))
+        self.assertNotIn("2026-01-01T10:00:00+09:00", json.dumps(report))
+
+    def test_timestamp_pointer_array_indices_and_object_numeric_keys(self) -> None:
+        events = [
+            {
+                "rows": ["2026-01-01T01:00:00Z", "2026-01-01T02:00:00Z"],
+                "keys": {
+                    "0": "2026-01-01T03:00:00Z",
+                    "01": "2026-01-01T04:00:00Z",
+                    "-1": "2026-01-01T05:00:00Z",
+                },
+            }
+        ]
+        for path, expected in (
+            ("/rows/0", "2026-01-01T01:00:00.000000Z"),
+            ("/rows/01", None),
+            ("/rows/-1", None),
+            ("/rows/2", None),
+            ("/keys/0", "2026-01-01T03:00:00.000000Z"),
+            ("/keys/01", "2026-01-01T04:00:00.000000Z"),
+            ("/keys/-1", "2026-01-01T05:00:00.000000Z"),
+        ):
+            with self.subTest(path=path):
+                report = profile_events(events, timestamp_field=path)
+                self.assertEqual(
+                    report["timestamp"]["valid"], int(expected is not None)
+                )
+                self.assertEqual(report["timestamp"]["invalid"], 0)
+                self.assertEqual(report["timestamp"]["min_utc"], expected)
+                self.assertEqual(report["timestamp"]["max_utc"], expected)
+                self.assertNotIn(
+                    "/rows/0", [field["path"] for field in report["fields"]]
+                )
+
+    def test_array_pointer_keeps_array_node_budget(self) -> None:
+        event = {"rows": [{"when": "2026-01-01T00:00:00Z"}]}
+        with self.assertRaisesRegex(ProfileError, "node budget"):
+            profile_events(
+                [event],
+                timestamp_field="/rows/0/when",
+                limits=ProfileLimits(max_nodes=3),
+            )
+
+    def test_array_index_can_exceed_text_budget(self) -> None:
+        report = profile_events(
+            [{"a": [0] * 11}],
+            timestamp_field="/a/10",
+            limits=ProfileLimits(max_text_bytes=1),
+        )
+        self.assertEqual(
+            report["timestamp"],
+            {
+                "path": "/a/10",
+                "valid": 0,
+                "invalid": 1,
+                "min_utc": None,
+                "max_utc": None,
+            },
+        )
+
+    def test_timestamp_pointer_depth_boundary(self) -> None:
+        event = {"a": {"b": 42}}
+        for path, invalid in (("/a/b", 1), ("/a/b/extra", 0)):
+            with self.subTest(path=path):
+                report = profile_events(
+                    [event], timestamp_field=path, limits=ProfileLimits(max_depth=2)
+                )
+                self.assertEqual(report["timestamp"]["path"], path)
+                self.assertEqual(report["timestamp"]["valid"], 0)
+                self.assertEqual(report["timestamp"]["invalid"], invalid)
+
+    def test_timestamp_pointer_array_escaping_and_unicode_keys(self) -> None:
+        event = {"数组": [{"~1": 42, "/": None, "时间": 24}]}
+        for path, invalid in (
+            ("/数组/0/~01", 1),
+            ("/数组/0/~1", 0),
+            ("/数组/0/时间", 1),
+        ):
+            with self.subTest(path=path):
+                report = profile_events([event], timestamp_field=path)
+                self.assertEqual(report["timestamp"]["invalid"], invalid)
+                self.assertEqual(report["timestamp"]["valid"], 0)
+                self.assertEqual(
+                    [field["path"] for field in report["fields"]], ["/数组"]
+                )
+
+    def test_unreachable_overlong_pointer_preserves_path_and_escape_semantics(
+        self,
+    ) -> None:
+        # The encoded segment is two characters but resolves to one key byte.
+        escaped = profile_events(
+            [{"~": 0}],
+            timestamp_field="/~0",
+            limits=ProfileLimits(max_text_bytes=1),
+        )
+        self.assertEqual(escaped["timestamp"]["invalid"], 1)
+        for path in ("/~0~1", "/" + "~0" * 21):
+            with self.subTest(path=path):
+                report = profile_events(
+                    [{"~": 0}],
+                    timestamp_field=path,
+                    limits=ProfileLimits(max_text_bytes=1),
+                )
+                self.assertEqual(
+                    report["timestamp"],
+                    {
+                        "path": path,
+                        "valid": 0,
+                        "invalid": 0,
+                        "min_utc": None,
+                        "max_utc": None,
+                    },
+                )
+
+    def test_long_pointer_does_not_materialize_all_segments(self) -> None:
+        # Allocate before tracing: the budget measures extra work, not the
+        # caller-owned pointer or its shared reference in the result.
+        pointer = "/missing" + "/a" * 1_000_000
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
+        try:
+            for events in ([], [{}]):
+                with self.subTest(event_count=len(events)):
+                    baseline, _ = tracemalloc.get_traced_memory()
+                    tracemalloc.reset_peak()
+                    report = profile_events(events, timestamp_field=pointer)
+                    _, peak = tracemalloc.get_traced_memory()
+                    self.assertLess(peak - baseline, 4 * 1024 * 1024)
+                    self.assertEqual(report["timestamp"]["path"], pointer)
+                    self.assertEqual(report["timestamp"]["valid"], 0)
+                    self.assertEqual(report["timestamp"]["invalid"], 0)
+        finally:
+            if not was_tracing:
+                tracemalloc.stop()
 
     def test_no_timestamp_range_unless_explicitly_requested(self) -> None:
         report = profile_events([{"time": "2026-01-01T00:00:00Z"}])

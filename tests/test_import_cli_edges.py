@@ -107,6 +107,45 @@ class ImportCliEdgesTests(unittest.TestCase):
             [item["id"] for item in self.success("list")["artifacts"]], [artifact]
         )
 
+    def test_profile_resolves_explicit_array_timestamp_without_expanding_fields(
+        self,
+    ) -> None:
+        source = self.root / "array-events.jsonl"
+        rows = [
+            {"events": [{"when": "2026-01-01T10:00:00+09:00"}]},
+            {"events": [{"when": "2026-01-01T02:00:00Z"}]},
+            {"events": [{"when": "not-a-time"}]},
+            {"events": [{"when": 42}]},
+            {"events": [{"when": {"private-array-field": "private-value"}}]},
+            {"events": [{"when": None}]},
+            {"events": []},
+            {"events": [{"other-private-key": "private-value"}]},
+            {},
+        ]
+        source.write_text(
+            "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+        )
+        artifact = self.ingest(source)
+        report = self.success(
+            "profile", artifact, "--timestamp-field", "/events/0/when"
+        )
+        self.assertEqual(report["event_count"], len(rows))
+        self.assertEqual(
+            report["timestamp"],
+            {
+                "path": "/events/0/when",
+                "valid": 2,
+                "invalid": 3,
+                "min_utc": "2026-01-01T01:00:00.000000Z",
+                "max_utc": "2026-01-01T02:00:00.000000Z",
+            },
+        )
+        self.assertEqual([field["path"] for field in report["fields"]], ["/events"])
+        self.assertNotIn("private", json.dumps(report))
+        self.assertEqual(
+            [item["id"] for item in self.success("list")["artifacts"]], [artifact]
+        )
+
     def test_listing_pages_are_stable_and_do_not_repeat(self) -> None:
         ids = []
         for value in ("alpha", "beta", "gamma"):
