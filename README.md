@@ -81,6 +81,8 @@ checks every source event and reports issue counts and bounded line-number
 samples. `normalize-compare ARTIFACT_ID --left CONFIG --right CONFIG` compares
 two recipes without publishing an artifact. Both commands operate on a single
 verified read snapshot and omit event values from their diagnostic samples.
+Both check recorded row and byte totals against the active storage limits before
+processing. Integrity verification still scans the artifact to detect tampering.
 Configuration paths must resolve to regular files; symbolic links to regular
 files are supported. Opening a configuration requires OS support for
 `O_NONBLOCK`, and fails when that flag is unavailable.

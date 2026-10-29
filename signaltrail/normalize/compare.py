@@ -31,6 +31,9 @@ def compare(
     The two recipe copies, parent verification, and iteration are kept in a
     single read snapshot. Reports contain complete counts even when samples are
     truncated. ``sample_limit`` accepts 0 through 1000 inclusive.
+    The header is checked against the store's record and total-byte budgets
+    before verification; integrity verification still scans the stored records
+    even if a damaged header understates their actual size.
     """
     if type(sample_limit) is not int or not 0 <= sample_limit <= MAX_SAMPLES:
         raise NormalizeError(f"sample_limit must be between 0 and {MAX_SAMPLES}")
@@ -64,10 +67,24 @@ def compare(
         "omitted_samples": 0,
     }
     with store.read_snapshot():
+        header = store.get(raw_id, "raw")
+        if (
+            type(header.record_count) is not int
+            or header.record_count < 0
+            or header.record_count > store.limits.records
+            or type(header.byte_count) is not int
+            or header.byte_count < 0
+            or header.byte_count > store.limits.total_bytes
+        ):
+            raise NormalizeError("raw artifact exceeds comparison resource limits")
         store.verify(raw_id, "raw")
         records = store.iterate(raw_id, "raw")
+        total = 0
         try:
             for line, raw in records:
+                total += 1
+                if total > store.limits.records:
+                    raise NormalizeError("raw artifact exceeds comparison record limit")
                 before = normalize_event(raw, line, left)
                 after = normalize_event(raw, line, right)
                 before_issues = {
