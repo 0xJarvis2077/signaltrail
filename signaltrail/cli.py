@@ -119,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     listing = commands.add_parser("list")
     listing.add_argument("--limit", type=int, default=100)
     listing.add_argument("--offset", type=int, default=0)
+    listing.add_argument("--kind", help="filter by artifact type before pagination")
     normalizer = commands.add_parser(
         "normalize", help="normalize an imported raw artifact"
     )
@@ -402,7 +403,9 @@ def execute(args: argparse.Namespace) -> dict:
             return {
                 "artifacts": [
                     _artifact_data(item)
-                    for item in store.list_artifacts(args.limit, args.offset)
+                    for item in store.list_artifacts(
+                        args.limit, args.offset, kind=args.kind
+                    )
                 ]
             }
         if args.command == "inspect":

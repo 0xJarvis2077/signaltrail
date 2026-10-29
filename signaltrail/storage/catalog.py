@@ -213,16 +213,27 @@ class Storage:
             raise ArtifactCorrupt("invalid artifact metadata") from exc
         return Artifact(row[0], row[1], row[2], metadata, row[4], row[5])
 
-    def list_artifacts(self, limit: int = 100, offset: int = 0) -> list[Artifact]:
-        """Return one bounded page ordered by content ID, not insertion time."""
+    def list_artifacts(
+        self, limit: int = 100, offset: int = 0, *, kind: str | None = None
+    ) -> list[Artifact]:
+        """Return an ID-ordered page, optionally filtered by artifact kind."""
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise InvalidArtifact("limit must be between 1 and 1000")
         if type(offset) is not int or not 0 <= offset <= 2**63 - 1:
             raise InvalidArtifact("offset must be a non-negative integer")
-        ids = self._connection.execute(
-            "SELECT id FROM artifacts ORDER BY id LIMIT ? OFFSET ?", (limit, offset),
-        ).fetchall()
-        return [self.get(row[0]) for row in ids]
+        if kind is not None and (not isinstance(kind, str) or not _KIND.fullmatch(kind)):
+            raise InvalidArtifact("kind must be a lowercase artifact type")
+        with self.read_snapshot():
+            if kind is None:
+                ids = self._connection.execute(
+                    "SELECT id FROM artifacts ORDER BY id LIMIT ? OFFSET ?", (limit, offset),
+                ).fetchall()
+            else:
+                ids = self._connection.execute(
+                    "SELECT id FROM artifacts WHERE kind=? ORDER BY id LIMIT ? OFFSET ?",
+                    (kind, limit, offset),
+                ).fetchall()
+            return [self.get(row[0]) for row in ids]
 
     def iterate(self, artifact_id: str, expected_kind: str | None = None) -> Iterator[tuple[int, dict[str, Any]]]:
         """Iterate stored records in their original order without materializing them."""
