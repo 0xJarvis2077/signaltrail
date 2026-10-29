@@ -107,7 +107,15 @@ Rule fingerprints can also reveal low-entropy settings through guessing and
 should be treated as sensitive. For up to 16 investigations, use
 `compare-series` with the bundle paths in caller-supplied order; each adjacent
 pair is compared. Supply one `--sha256 HASH` per bundle, in order, to pin all
-inputs.
+inputs. Save and verify a series comparison using the same ordered bundles:
+
+```sh
+python3 -S -m signaltrail compare-series FIRST.zip SECOND.zip THIRD.zip --sha256 FIRST_SHA256 --sha256 SECOND_SHA256 --sha256 THIRD_SHA256 > series.json
+python3 -S -m signaltrail verify-series series.json FIRST.zip SECOND.zip THIRD.zip --sha256 FIRST_SHA256 --sha256 SECOND_SHA256 --sha256 THIRD_SHA256
+```
+
+`verify-series` revalidates the bundles and recomputes every adjacent comparison;
+it does not trust the receipt to identify or authenticate its own inputs.
 Path-based bundle verification and comparison require OS support for
 `O_NOFOLLOW` and `O_NONBLOCK`; otherwise they fail before opening the input.
 This requirement excludes typical Windows Python environments. The stream
