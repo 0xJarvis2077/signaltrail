@@ -269,7 +269,7 @@ def execute(args: argparse.Namespace) -> dict:
             left_sha256=args.left_sha256,
             right_sha256=args.right_sha256,
         )
-    with Storage(args.db) as store:
+    with Storage(args.db, create=args.command == "ingest") as store:
         if args.command == "ingest":
             limits = ParseLimits()
             with open_source(args.source, limits) as snapshot:

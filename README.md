@@ -13,6 +13,9 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 ingest examples/eve
 python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 list
 ```
 
+`ingest` creates a workspace when needed. Other workspace commands require an
+existing initialized database and fail if it is absent or uninitialized.
+
 Copy an `artifact_id` from the output to inspect the source evidence, view its
 events, profile field shapes, or recheck integrity:
 

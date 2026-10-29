@@ -27,6 +27,23 @@ CREATE INDEX artifact_parent ON artifacts(parent_id);
 """
 
 
+def require_initialized(connection: sqlite3.Connection) -> None:
+    """Require an existing supported catalog without initializing it."""
+    # Match initialization's write-lock ordering so a concurrent creator
+    # finishes committing the schema before we inspect its version.
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            raise StorageError("database is not initialized")
+        if version != SCHEMA_VERSION:
+            raise StorageError(f"unsupported storage schema version: {version}")
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+
+
 def initialize(connection: sqlite3.Connection) -> None:
     """Initialize an empty database, or require our existing schema version."""
     # Take the write lock before checking the version so concurrent first opens
