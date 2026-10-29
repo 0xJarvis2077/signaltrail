@@ -4,6 +4,7 @@ import json
 import unittest
 from datetime import UTC, datetime
 
+from signaltrail.normalize.time import normalize_timestamp
 from signaltrail.profile import ProfileError, ProfileLimits, profile_events
 
 
@@ -77,6 +78,44 @@ class ProfileTests(unittest.TestCase):
             },
         )
         self.assertNotIn("2026-01-01T10:00:00+09:00", json.dumps(report))
+
+    def test_timestamp_offset_boundaries_match_normalization(self) -> None:
+        cases = {
+            "2026-01-01T00:00:00+23:59": "2025-12-31T00:01:00.000000Z",
+            "2026-01-01T00:00:00-23:59": "2026-01-01T23:59:00.000000Z",
+            "2026-01-01T00:00:00+00:59": "2025-12-31T23:01:00.000000Z",
+            "2026-01-01T00:00:00-00:59": "2026-01-01T00:59:00.000000Z",
+            "2026-01-01T00:00:00.25Z": "2026-01-01T00:00:00.250000Z",
+            "2026-01-01T00:00:00+01:60": None,
+            "2026-01-01T00:00:00-01:60": None,
+            "2026-01-01T00:00:00+00:99": None,
+            "2026-01-01T00:00:00-00:99": None,
+            "2026-01-01T00:00:00+24:00": None,
+            "2026-01-01T00:00:00-24:00": None,
+            "2026-01-01T00:00:00-00:00": None,
+            "0001-01-01T00:00:00+00:59": None,
+            "9999-12-31T23:59:59-00:59": None,
+            "2026-01-01T23:59:60Z": None,
+            "2026-01-01T00:00:00.1234567Z": None,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                timestamp = profile_events([{"time": value}], timestamp_field="/time")[
+                    "timestamp"
+                ]
+                if expected is None:
+                    with self.assertRaises(ValueError):
+                        normalize_timestamp(value)
+                    self.assertEqual(timestamp["valid"], 0)
+                    self.assertEqual(timestamp["invalid"], 1)
+                    self.assertIsNone(timestamp["min_utc"])
+                    self.assertIsNone(timestamp["max_utc"])
+                else:
+                    self.assertEqual(normalize_timestamp(value), expected)
+                    self.assertEqual(timestamp["valid"], 1)
+                    self.assertEqual(timestamp["invalid"], 0)
+                    self.assertEqual(timestamp["min_utc"], expected)
+                    self.assertEqual(timestamp["max_utc"], expected)
 
     def test_no_timestamp_range_unless_explicitly_requested(self) -> None:
         report = profile_events([{"time": "2026-01-01T00:00:00Z"}])

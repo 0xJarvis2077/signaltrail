@@ -50,6 +50,8 @@ def _timestamp(value: object) -> datetime | None:
         or value.endswith("-00:00")
     ):
         return None
+    if not value.endswith("Z") and (int(value[-5:-3]) > 23 or int(value[-2:]) > 59):
+        return None
     try:
         timestamp = datetime.fromisoformat(value)
         return timestamp.astimezone(UTC)
