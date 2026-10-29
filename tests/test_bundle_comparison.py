@@ -1,4 +1,5 @@
 import copy
+import json
 import unittest
 
 from signaltrail.bundle_compare.comparison import ComparisonError, compare_summaries
@@ -11,6 +12,10 @@ def summary(seed: int = 1) -> dict:
     return {
         "bundle_sha256": f"{seed + 100:064x}",
         "root_artifact": ids[-1],
+        "rule_sha256": {
+            "validated": {"entity": "a" * 64},
+            "alerted": {"errors": "b" * 64},
+        },
         "lineage": {
             kind: {"id": identifier, "config_sha256": digest}
             for kind, identifier, digest in zip(kinds, ids, configs)
@@ -71,6 +76,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertTrue(all(result["recipe_compatibility"].values()))
         self.assertEqual(result["deltas"]["alerted"]["by_rule"], {"errors": 0})
         self.assertEqual(result["config_changes"]["raw"], "not_applicable")
+        self.assertEqual(result["rule_changes"]["alerted"], {"errors": "equal"})
         result["left"]["metrics"]["raw"]["records"] = 900
         self.assertEqual(left["metrics"]["raw"]["records"], 3)
         self.assertIn("caller_ordered", result["interpretation"])
@@ -112,6 +118,21 @@ class ComparisonTests(unittest.TestCase):
             },
         )
 
+    def test_rule_definition_changes_are_reported_independently(self):
+        left, right = summary(), summary(101)
+        right["lineage"]["validated"]["config_sha256"] = "f" * 64
+        right["rule_sha256"]["validated"]["entity"] = "d" * 64
+        result = compare_summaries(left, right)
+        self.assertEqual(
+            result["rule_changes"]["validated"], {"entity": "changed_definition"}
+        )
+        self.assertEqual(result["rule_changes"]["alerted"], {"errors": "equal"})
+        self.assertFalse(result["recipe_compatibility"]["alerted"])
+
+        right["rule_sha256"]["validated"]["entity"] = "bad"
+        with self.assertRaises(ComparisonError):
+            compare_summaries(left, right)
+
     def test_distinct_categories_and_empty_input(self):
         left, right = summary(), empty(101)
         right["metrics"] = copy.deepcopy(left["metrics"])
@@ -120,6 +141,7 @@ class ComparisonTests(unittest.TestCase):
             "normalization": {"missing": 1}
         }
         right["metrics"]["alerted"]["by_rule"] = {"new-rule": 2}
+        right["rule_sha256"]["alerted"] = {"new-rule": "c" * 64}
         result = compare_summaries(left, right)
         self.assertEqual(
             result["deltas"]["normalized"]["issue_counts"],
@@ -127,6 +149,10 @@ class ComparisonTests(unittest.TestCase):
         )
         self.assertEqual(
             result["deltas"]["alerted"]["by_rule"], {"errors": -2, "new-rule": 2}
+        )
+        self.assertEqual(
+            result["rule_changes"]["alerted"],
+            {"errors": "removed", "new-rule": "added"},
         )
         self.assertEqual(
             compare_summaries(empty(), empty())["deltas"]["raw"]["records"], 0
@@ -188,6 +214,42 @@ class ComparisonTests(unittest.TestCase):
         invalid["metrics"]["normalized"]["issue_counts"] = {"raw secret": {"null": 1}}
         with self.assertRaises(ComparisonError):
             compare_summaries(summary(), invalid)
+
+    def test_real_bundles_mark_changed_rule_definition(self):
+        from tests.test_bundle_compare_cli import BundleCompareCliTests
+
+        case = BundleCompareCliTests()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        case.rules.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "rules": [
+                        {
+                            "id": "one-error",
+                            "severity": "error",
+                            "min_count": 2,
+                            "level": "critical",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        changed = case.bundle("changed", 1)
+        result = case.run_ok("compare-bundles", str(case.left), str(changed))
+        self.assertTrue(result["same_raw"])
+        self.assertEqual(result["deltas"]["alerted"]["by_rule"], {"one-error": -1})
+        self.assertEqual(
+            result["rule_changes"]["alerted"], {"one-error": "changed_definition"}
+        )
+        self.assertEqual(result["rule_changes"]["validated"], {"entity": "equal"})
+        self.assertEqual(result["config_changes"]["alerted"], "changed")
+        self.assertFalse(result["recipe_compatibility"]["alerted"])
+        rendered = json.dumps(result)
+        for private in ("private-host", "min_count", "threshold"):
+            self.assertNotIn(private, rendered)
 
 
 if __name__ == "__main__":

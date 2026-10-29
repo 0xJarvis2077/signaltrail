@@ -11,6 +11,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,8 @@ from signaltrail.alerts.config import parse_alert_config
 from signaltrail.alerts.engine import AlertEngine, _validate_group
 from signaltrail.alerts.report import _Summary as AlertSummary
 from signaltrail.delivery.report import parse_report
-from signaltrail.quality.report import _Summary as QualitySummary
 from signaltrail.quality.config import parse_quality_config
+from signaltrail.quality.report import _Summary as QualitySummary
 from signaltrail.quality.rules import _validate_event
 from signaltrail.storage.catalog import Limits
 from signaltrail.storage.encoding import hash_row, json_bytes, start_hash
@@ -42,18 +43,26 @@ def _sort_nested(counts: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]
     return {key: dict(sorted(value.items())) for key, value in sorted(counts.items())}
 
 
-def _read_artifact(connection: sqlite3.Connection, item: dict[str, Any], consume: Any) -> None:
+def _read_artifact(
+    connection: sqlite3.Connection, item: dict[str, Any], consume: Any
+) -> None:
     row = connection.execute(
         "SELECT kind, parent_id, metadata, record_count, byte_count FROM artifacts WHERE id=?",
         (item["id"],),
     ).fetchone()
     metadata = json_bytes(item["metadata"])
     if len(metadata) > _LIMITS.metadata_bytes or row != (
-        item["kind"], item["parent_id"], metadata.decode("utf-8"),
-        item["record_count"], item["byte_count"],
+        item["kind"],
+        item["parent_id"],
+        metadata.decode("utf-8"),
+        item["record_count"],
+        item["byte_count"],
     ):
         raise SummaryError("catalog artifact disagrees with report")
-    if item["record_count"] > _LIMITS.records or item["byte_count"] > _LIMITS.total_bytes:
+    if (
+        item["record_count"] > _LIMITS.records
+        or item["byte_count"] > _LIMITS.total_bytes
+    ):
         raise SummaryError("artifact exceeds resource limit")
     hasher = start_hash(item["kind"], item["parent_id"], metadata)
     count = size = previous = 0
@@ -64,16 +73,21 @@ def _read_artifact(connection: sqlite3.Connection, item: dict[str, Any], consume
     try:
         for position, line, value in cursor:
             if (
-                type(position) is not int or position != count
-                or type(line) is not int or not previous < line <= 2**63 - 1
+                type(position) is not int
+                or position != count
+                or type(line) is not int
+                or not previous < line <= 2**63 - 1
                 or not isinstance(value, str)
             ):
                 raise SummaryError("invalid record ordering or type")
             encoded = value.encode("utf-8")
             size += len(encoded)
             count += 1
-            if (len(encoded) > _LIMITS.row_bytes or size > _LIMITS.total_bytes
-                    or count > _LIMITS.records):
+            if (
+                len(encoded) > _LIMITS.row_bytes
+                or size > _LIMITS.total_bytes
+                or count > _LIMITS.records
+            ):
                 raise SummaryError("record exceeds resource limit")
             record = json.loads(value)
             if not isinstance(record, dict) or json_bytes(record) != encoded:
@@ -83,12 +97,17 @@ def _read_artifact(connection: sqlite3.Connection, item: dict[str, Any], consume
             previous = line
     finally:
         cursor.close()
-    if (count != item["record_count"] or size != item["byte_count"]
-            or hasher.hexdigest() != item["id"]):
+    if (
+        count != item["record_count"]
+        or size != item["byte_count"]
+        or hasher.hexdigest() != item["id"]
+    ):
         raise SummaryError("artifact identity or counts disagree")
 
 
-def summarize(bundle_sha256: str, root_artifact: str, report: dict, catalog: Path) -> dict:
+def summarize(
+    bundle_sha256: str, root_artifact: str, report: dict, catalog: Path
+) -> dict:
     """Produce bounded aggregate metrics from one independently verified snapshot.
 
     The catalog must be a private, stable snapshot previously checked by the
@@ -112,20 +131,43 @@ def summarize(bundle_sha256: str, root_artifact: str, report: dict, catalog: Pat
                 raise SummaryError("derived artifact lacks configuration")
             lineage[kind] = {
                 "id": item["id"],
-                "config_sha256": None if kind == "raw" else hashlib.sha256(json_bytes(config)).hexdigest(),
+                "config_sha256": None
+                if kind == "raw"
+                else hashlib.sha256(json_bytes(config)).hexdigest(),
             }
         metrics: dict[str, Any] = {
             "raw": {"records": 0},
             "normalized": {"records": 0, "with_issues": 0, "issue_counts": {}},
-            "validated": {"records": 0, "accepted": 0, "quarantined": 0, "violation_counts": {}},
+            "validated": {
+                "records": 0,
+                "accepted": 0,
+                "quarantined": 0,
+                "violation_counts": {},
+            },
             "correlated": {"groups": 0, "events": 0, "severity_counts": {}},
-            "alerted": {"groups": 0, "alert_count": 0, "groups_with_alerts": 0, "by_rule": {}, "by_level": {}},
+            "alerted": {
+                "groups": 0,
+                "alert_count": 0,
+                "groups_with_alerts": 0,
+                "by_rule": {},
+                "by_level": {},
+            },
         }
-        quality = QualitySummary(
-            lineage["normalized"]["id"],
-            parse_quality_config(parsed["lineage"][2]["metadata"]["config"]), 0,
+        quality_config = parse_quality_config(
+            parsed["lineage"][2]["metadata"]["config"]
         )
+        quality = QualitySummary(lineage["normalized"]["id"], quality_config, 0)
         alert_config = parse_alert_config(parsed["lineage"][4]["metadata"]["config"])
+        rule_sha256 = {
+            "validated": {
+                rule.id: hashlib.sha256(json_bytes(rule.as_dict())).hexdigest()
+                for rule in sorted(quality_config.rules, key=lambda item: item.id)
+            },
+            "alerted": {
+                rule.id: hashlib.sha256(json_bytes(rule.as_dict())).hexdigest()
+                for rule in sorted(alert_config.rules, key=lambda item: item.id)
+            },
+        }
         alerts = AlertSummary(lineage["correlated"]["id"], alert_config, 0)
         alert_engine = AlertEngine(alert_config)
 
@@ -151,17 +193,25 @@ def summarize(bundle_sha256: str, root_artifact: str, report: dict, catalog: Pat
                 metric["records"] += 1
                 metric[status] += 1
                 for violation in violations:
-                    _add_nested(metric["violation_counts"], violation["rule_id"], violation["code"])
+                    _add_nested(
+                        metric["violation_counts"],
+                        violation["rule_id"],
+                        violation["code"],
+                    )
             elif kind == "correlated":
                 counts = _validate_group(record)
                 metric["groups"] += 1
                 metric["events"] += record["count"]
                 for level, count in counts.items():
-                    metric["severity_counts"][level] = metric["severity_counts"].get(level, 0) + count
+                    metric["severity_counts"][level] = (
+                        metric["severity_counts"].get(level, 0) + count
+                    )
             else:
                 if set(record) != {"group", "alerts"}:
                     raise SummaryError("invalid alerted record")
-                if json_bytes(record["alerts"]) != json_bytes(alert_engine.evaluate(record["group"])):
+                if json_bytes(record["alerts"]) != json_bytes(
+                    alert_engine.evaluate(record["group"])
+                ):
                     raise SummaryError("alert record disagrees with configuration")
                 alerts.add(line, record["alerts"])
 
@@ -172,7 +222,7 @@ def summarize(bundle_sha256: str, root_artifact: str, report: dict, catalog: Pat
             connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2 * 1024 * 1024)
             for item in parsed["lineage"]:
                 kind = item["kind"]
-                _read_artifact(connection, item, lambda line, row: consume(kind, line, row))
+                _read_artifact(connection, item, partial(consume, kind))
         alert_result = alerts.result()
         alert_result["alerted_id"] = root_artifact
         if alert_result != parsed["alerts"]:
@@ -184,17 +234,38 @@ def summarize(bundle_sha256: str, root_artifact: str, report: dict, catalog: Pat
             "by_rule": alert_result["by_rule"],
             "by_level": alert_result["by_level"],
         }
-        if (metrics["raw"]["records"] != metrics["normalized"]["records"]
-                or metrics["normalized"]["records"] != metrics["validated"]["records"]
-                or metrics["validated"]["accepted"] != metrics["correlated"]["events"]
-                or metrics["correlated"]["groups"] != metrics["alerted"]["groups"]):
+        if (
+            metrics["raw"]["records"] != metrics["normalized"]["records"]
+            or metrics["normalized"]["records"] != metrics["validated"]["records"]
+            or metrics["validated"]["accepted"] != metrics["correlated"]["events"]
+            or metrics["correlated"]["groups"] != metrics["alerted"]["groups"]
+        ):
             raise SummaryError("stage counts disagree")
-        metrics["normalized"]["issue_counts"] = _sort_nested(metrics["normalized"]["issue_counts"])
-        metrics["validated"]["violation_counts"] = _sort_nested(metrics["validated"]["violation_counts"])
-        metrics["correlated"]["severity_counts"] = dict(sorted(metrics["correlated"]["severity_counts"].items()))
-        return {"bundle_sha256": bundle_sha256, "root_artifact": root_artifact,
-                "lineage": lineage, "metrics": metrics}
+        metrics["normalized"]["issue_counts"] = _sort_nested(
+            metrics["normalized"]["issue_counts"]
+        )
+        metrics["validated"]["violation_counts"] = _sort_nested(
+            metrics["validated"]["violation_counts"]
+        )
+        metrics["correlated"]["severity_counts"] = dict(
+            sorted(metrics["correlated"]["severity_counts"].items())
+        )
+        return {
+            "bundle_sha256": bundle_sha256,
+            "root_artifact": root_artifact,
+            "lineage": lineage,
+            "metrics": metrics,
+            "rule_sha256": rule_sha256,
+        }
     except SummaryError:
         raise
-    except (ValueError, TypeError, KeyError, UnicodeError, OSError, sqlite3.Error, RecursionError) as exc:
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        UnicodeError,
+        OSError,
+        sqlite3.Error,
+        RecursionError,
+    ) as exc:
         raise SummaryError("cannot summarize verified snapshot") from exc
