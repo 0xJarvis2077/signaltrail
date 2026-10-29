@@ -1,15 +1,17 @@
 """Caller-ordered comparison of verified bundle sequences."""
 
 import hashlib
+import io
 import json
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from signaltrail.alerts import evaluate_alerts, parse_alert_config
 from signaltrail.bundle_compare.series import compare_series
+from signaltrail.cli import main
 from signaltrail.correlation import correlate, parse_correlation_config
 from signaltrail.delivery import export_bundle
 from signaltrail.delivery.verified import open_verified_bundle
@@ -110,6 +112,27 @@ class SeriesTests(unittest.TestCase):
                     compare_series(paths, pins)
             opening.assert_not_called()
 
+    def test_input_lists_are_frozen_before_verification(self):
+        paths = [self.paths[0]] * 16
+        pins = [self.digests[0]] * 16
+        calls = 0
+
+        def mutate_inputs(path, expected):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                paths.append(self.paths[1])
+                pins.append(self.digests[1])
+                pins[1] = "0" * 64
+                paths[1] = self.paths[2]
+            return open_verified_bundle(path, expected)
+
+        with patch("signaltrail.bundle_compare.series.open_verified_bundle", side_effect=mutate_inputs):
+            result = compare_series(paths, pins)
+        self.assertEqual(calls, 16)
+        self.assertEqual(len(result["bundles"]), 16)
+        self.assertTrue(all(item["bundle_sha256"] == self.digests[0] for item in result["bundles"]))
+
     def test_wrong_pin_and_corrupted_bundle_fail(self):
         with self.assertRaises(ValueError):
             compare_series(self.paths[:2], [self.digests[0], "0" * 64])
@@ -146,6 +169,26 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(before, {path: path.read_bytes() for path in self.paths})
         self.assertEqual(sorted(path.name for path in self.root.iterdir()),
                          sorted(["bundle-0.zip", "bundle-1.zip", "bundle-2.zip", "source.sqlite"]))
+
+    def test_budget_matches_cli_json_and_includes_trailing_newline(self):
+        paths = self.paths[:2]
+        result = compare_series(paths)
+        expected = json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
+        size = len(expected.encode("utf-8"))
+        args = ["compare-series", *(str(path) for path in paths)]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("signaltrail.bundle_compare.series.MAX_SERIES_BYTES", size):
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                self.assertEqual(main(args), 0)
+        self.assertEqual(stdout.getvalue(), expected)
+        self.assertEqual(stderr.getvalue(), "")
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("signaltrail.bundle_compare.series.MAX_SERIES_BYTES", size - 1):
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                self.assertEqual(main(args), 1)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("byte limit", stderr.getvalue())
 
 
 if __name__ == "__main__":
