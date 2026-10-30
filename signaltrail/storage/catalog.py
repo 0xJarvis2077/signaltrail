@@ -16,6 +16,15 @@ _ID = re.compile(r"[0-9a-f]{64}\Z")
 _KIND = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
 
 
+def _unique_metadata_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate metadata key")
+        result[key] = value
+    return result
+
+
 @dataclass(frozen=True)
 class Limits:
     """Upper bounds applied before an artifact is made visible."""
@@ -228,7 +237,7 @@ class Storage:
         if expected_kind is not None and row[1] != expected_kind:
             raise InvalidArtifact(f"expected {expected_kind} artifact, got {row[1]}")
         try:
-            metadata = json.loads(row[3])
+            metadata = json.loads(row[3], object_pairs_hook=_unique_metadata_object)
             if not isinstance(metadata, dict):
                 raise ValueError("metadata is not an object")
             json_bytes(metadata)

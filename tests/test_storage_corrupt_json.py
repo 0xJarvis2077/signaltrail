@@ -119,6 +119,45 @@ class CorruptJsonTests(unittest.TestCase):
                 ):
                     self.assert_cli_corrupt(*args)
 
+    def test_ambiguous_metadata_rejected_even_if_last_values_match(self):
+        child = self.store.store("normalized", self.identity, {}, [(1, {})])
+        digest = "c" * 64
+        examples = (
+            f'{{"source_sha256":"{digest}","source_size":99,"source_size":1}}',
+            f'{{"source_sha256":"{digest}","source_size":1,"source_size":1}}',
+            f'{{"source_sha256":"{digest}","source_size":1,"\\u0073ource_size":1}}',
+        )
+        for value in examples:
+            for data in (value, value.encode("utf-8")):
+                with self.subTest(value=value, storage_type=type(data).__name__):
+                    self.mutate("artifacts", "metadata", data)
+                    for operation in (
+                        lambda: self.store.get(self.identity),
+                        lambda: self.store.verify(self.identity),
+                        lambda: self.store.verify(child),
+                    ):
+                        with self.assertRaises(ArtifactCorrupt):
+                            operation()
+                    self.assert_cli_corrupt("verify", child)
+
+    def test_nested_duplicate_metadata_rejected(self):
+        metadata = {**self.metadata, "config": {"x": 1}}
+        identity = self.store.store_raw([(1, {})], metadata)
+        self.identity = identity
+        self.mutate(
+            "artifacts", "metadata",
+            f'{{"source_sha256":"{"c" * 64}","source_size":1,"config":{{"x":2,"x":1}}}}',
+        )
+        with self.assertRaises(ArtifactCorrupt):
+            self.store.verify(identity)
+
+    def test_equivalent_noncanonical_metadata_remains_verifiable(self):
+        metadata = f'{{ "source_size" : 1, "source_sha256" : "{"c" * 64}" }}'
+        for data in (metadata, metadata.encode("utf-8")):
+            with self.subTest(storage_type=type(data).__name__):
+                self.mutate("artifacts", "metadata", data)
+                self.assertEqual(self.store.verify(self.identity).metadata, self.metadata)
+
     def test_extremely_deep_metadata_cli_never_prints_a_traceback(self):
         # Python versions differ in whether they can decode and render this
         # depth. If either step fails, the CLI must report it structurally.
