@@ -37,6 +37,9 @@ python3 -S -m signaltrail --db /tmp/signaltrail-demo.sqlite3 normalize ARTIFACT_
 `inspect` reads metadata without verifying the artifact. Add `--verify` to
 check the artifact and its ancestors before returning that metadata; this scans
 the stored records and can take longer for large investigations.
+Metadata containing duplicate JSON keys is rejected as corrupt, including in
+ancestors. Verification hashes the decoded metadata, so equivalent whitespace
+and key order changes are not detected as byte-level tampering.
 
 `events` returns at most 1000 records per call. When `truncated` is true,
 continue with `events ARTIFACT_ID --after-line LAST_LINE`, using the final

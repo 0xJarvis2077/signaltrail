@@ -185,6 +185,21 @@ class DeliveryVerifyTests(unittest.TestCase):
             with self.subTest(expected=expected), self.assertRaises(DeliveryError):
                 verify_bundle(self.bundle, expected)
 
+    def test_bundle_rejects_ambiguous_ancestor_metadata(self):
+        def add_duplicate(connection):
+            row = connection.execute(
+                "SELECT id, metadata FROM artifacts WHERE kind='raw'"
+            ).fetchone()
+            metadata = row[1]
+            ambiguous = '{"source_size":999,' + metadata[1:]
+            connection.execute(
+                "UPDATE artifacts SET metadata=? WHERE id=?", (ambiguous, row[0])
+            )
+
+        variant = self.catalog_variant(add_duplicate)
+        with self.assertRaises(DeliveryError):
+            verify_bundle(variant)
+
     def test_snapshot_is_immutable_even_if_source_path_changes(self):
         from signaltrail.delivery import verify as module
 
